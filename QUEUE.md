@@ -14,16 +14,14 @@ before porting any view).
 
 ## Current Milestone
 
-**A8** — Last.fm + Settings + Diagnostics + themes + crash handler:
-**A8.1–A8.4 landed (milestone code-complete)**. User directive
-2026-11-17: "continue" after A7. The full surface is in: the Scrobbler
-(pithos rule, session lifecycle, the Settings status line), the
-Settings tab (appearance + accents persisted to theme.json, Last.fm
-connect, library clears, sign-out), Diagnostics (device + log + last
-crash, copy/share), About, and the CrashReporter/log-mirror data
-layer. Next: **A9** — robustness & parity pass (session-expiry soak,
-offline states, accessibility, output switching, device demo
-checklist) — on the user's confirmation/keep-moving.
+**A9** — robustness & parity pass (session-expiry soak, offline states,
+accessibility, output switching, device demo checklist). **A9.1 landed
+(2026-12-14): the playback-command fix** — the MediaController's
+connection gate was never completed, so every play/pause/enqueue
+command waited forever and no audio ever reached ExoPlayer (reported
+by the user: both radio and Pandora stations fetched fine, but tapping
+play did nothing). A8 remains code-complete; the A9 surface is still
+open.
 
 ## Queue (pending, in order)
 
@@ -114,6 +112,16 @@ checklist) — on the user's confirmation/keep-moving.
 
 ## User Feedback Pending
 
+- **2026-12-14, user: "music is not playing — radio and Pandora
+  stations fetch correctly, but tapping play never starts the music."**
+  Root cause found and fixed (A9.1): `PlaybackClient`'s
+  `controllerDeferred` — the gate every command awaits — was never
+  completed on a successful MediaController connect, so `play`,
+  `playLiveStream`, `pause` and `enqueue` all awaited forever and
+  never reached ExoPlayer. Both paths (Pandora + radio) go through
+  that client, which is why neither produced audio. Fixed and pushed;
+  **needs the user's device confirmation** (install the new APK and
+  tap play on a station).
 - **2026-11-16, user (standing directive): device testing via Waydroid
   ONLY — no Android emulator, ever.** Overrides the AGENTS.md
   "emulator for smoke tests" line (AGENTS.md itself must not be edited
@@ -131,6 +139,31 @@ checklist) — on the user's confirmation/keep-moving.
   `Amphora/UI/*` for every view's design).
 
 ## Log
+
+- 2026-12-14 — **A9.1 landed — the playback-command fix (the "play
+  does nothing" bug)**: user report — radio + Pandora stations fetch
+  fine, tapping play never starts audio. Root cause:
+  `PlaybackClient.connect()` set `connected` and attached the player
+  listener but never completed `controllerDeferred`, the
+  `CompletableDeferred` every command awaits in `withController`. So
+  `play` / `playLiveStream` / `pause` / `enqueue` / `skipToNext`
+  suspended forever and no command ever reached ExoPlayer — no audio,
+  no error, exactly the reported symptom (both paths share the
+  client). Fix: complete the deferred with the connected controller
+  before attaching the listener (a command queued in the same frame
+  must not miss it), plus a reconnect story — the gate is re-armed on
+  every connect, a failed attempt fails the old gate so waiters wake
+  up, and a `MediaController.Listener.onDisconnected` (Media3 keeps
+  the connection callbacks off `Player.Listener`) drops the dead
+  controller and reconnects instead of leaving playback silently
+  dead. `withController` now waits in a loop, so a command issued
+  while the engine is down waits for the next controller. Logged
+  "media controller connected" for the diagnostics tail. Verified
+  against the media3 1.8.0 bytecode that the default session accepts
+  media items (`MediaSession.Callback.onAddMediaItems` accepts any
+  item with a local configuration — our items carry a URI) and that
+  the player commands cover the media-item operations. Local gate
+  green: `:core:test` + `:app:assembleDebug`.
 
 - 2026-11-17 — **A8.4 landed — the A8 parity pass, milestone
   code-complete**: two gaps closed — SettingsView now refreshes

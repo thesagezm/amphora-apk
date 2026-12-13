@@ -54,6 +54,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -169,7 +170,14 @@ class PlaybackClient(private val context: Context) {
     // MARK: Private state
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private val controllerDeferred =
+
+    /**
+     * The gate every command waits on: it completes with the connected
+     * controller. Re-armed on every (re)connect, so a command issued
+     * while the engine is down waits for the next controller instead of
+     * hanging on a dead one.
+     */
+    private var controllerDeferred =
         kotlinx.coroutines.CompletableDeferred<MediaController>()
 
     /** The connected controller once the async connection lands. */
@@ -209,13 +217,23 @@ class PlaybackClient(private val context: Context) {
             context,
             ComponentName(context, PlaybackService::class.java),
         )
-        val future = MediaController.Builder(context, token).buildAsync()
+        val future = MediaController.Builder(context, token)
+            .setListener(controllerListener)
+            .buildAsync()
         future.addListener(
             {
                 try {
                     val controller = future.get()
                     connected = controller
+                    // The gate every command waits on: without completing
+                    // it, `withController` blocks forever and no command
+                    // ever reaches ExoPlayer (the "play does nothing"
+                    // bug). Complete it *before* the listener is added so
+                    // a command queued in the same frame cannot miss it.
+                    controllerDeferred.complete(controller)
                     controller.addListener(playerListener)
+                    connectionAttempts = 0
+                    AppLog.info("media controller connected", AppLog.Category.playback)
                     publishState()
                     requestMoreTracksIfNeeded()
                 } catch (error: Exception) {
@@ -223,6 +241,12 @@ class PlaybackClient(private val context: Context) {
                         "media controller connect failed: $error",
                         AppLog.Category.playback,
                     )
+                    // Wake anyone waiting with the failure, then arm a
+                    // fresh gate for the next attempt — a command issued
+                    // during the retry must wait for the new controller.
+                    val failed = controllerDeferred
+                    controllerDeferred = kotlinx.coroutines.CompletableDeferred()
+                    failed.completeExceptionally(error)
                     if (++connectionAttempts <= 3) {
                         connect()
                     } else {
@@ -238,17 +262,31 @@ class PlaybackClient(private val context: Context) {
     /** Runs a command once the controller is connected, in issue order. */
     private fun withController(block: (MediaController) -> Unit) {
         scope.launch {
-            val controller = try {
-                controllerDeferred.await()
+            val controller = awaitController() ?: return@launch
+            block(controller)
+        }
+    }
+
+    /**
+     * Waits for a live controller. A controller that dies while we wait
+     * fails the gate; the loop then waits for the reconnect's fresh gate
+     * instead of hanging forever.
+     */
+    private suspend fun awaitController(): MediaController? {
+        while (currentCoroutineContext().isActive) {
+            val live = connected
+            if (live != null) return live
+            val deferred = controllerDeferred
+            try {
+                return deferred.await()
             } catch (error: kotlinx.coroutines.CancellationException) {
                 throw error
             } catch (error: Exception) {
                 AppLog.error("playback unavailable: $error", AppLog.Category.playback)
-                fail("Couldn't start audio output.")
-                return@launch
+                // A reconnect may already have armed a new gate — loop.
             }
-            block(controller)
         }
+        return null
     }
 
     // MARK: - Public API (the PlayerService surface)
@@ -637,6 +675,32 @@ class PlaybackClient(private val context: Context) {
                 AppLog.Category.playback,
             )
             fail("Playback failed. Tap next to skip this track.")
+        }
+    }
+
+    /**
+     * The controller's own listener (Media3 keeps the connection-level
+     * callbacks off Player.Listener).
+     */
+    private val controllerListener = object : MediaController.Listener {
+
+        /**
+         * The engine went away (the service was killed, the session was
+         * disconnected). Commands would go nowhere, so drop the dead
+         * controller and reconnect — the next command waits for the new
+         * one instead of silently doing nothing.
+         */
+        override fun onDisconnected(controller: MediaController) {
+            AppLog.error("media controller disconnected", AppLog.Category.playback)
+            if (connected !== controller) return
+            connected = null
+            val failed = controllerDeferred
+            controllerDeferred = kotlinx.coroutines.CompletableDeferred()
+            failed.completeExceptionally(
+                IllegalStateException("media controller disconnected"),
+            )
+            connectionAttempts = 0
+            connect()
         }
     }
 }
