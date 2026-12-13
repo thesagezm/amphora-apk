@@ -15,13 +15,15 @@ before porting any view).
 ## Current Milestone
 
 **A9** — robustness & parity pass (session-expiry soak, offline states,
-accessibility, output switching, device demo checklist). **A9.1 landed
-(2026-12-14): the playback-command fix** — the MediaController's
-connection gate was never completed, so every play/pause/enqueue
-command waited forever and no audio ever reached ExoPlayer (reported
-by the user: both radio and Pandora stations fetched fine, but tapping
-play did nothing). A8 remains code-complete; the A9 surface is still
-open.
+accessibility, output switching, device demo checklist). **A9.1–A9.2
+landed (2026-12-14): the playback-command fix + the silence-proofing**
+— the MediaController's connection gate was never completed, so every
+play/pause/enqueue command waited forever and no audio ever reached
+ExoPlayer (reported by the user: both radio and Pandora stations
+fetched fine, but tapping play did nothing); a startup watchdog and
+a command-error guard now turn any future silent no-start into a
+visible, retryable error. A8 remains code-complete; the A9 surface is
+still open.
 
 ## Queue (pending, in order)
 
@@ -139,6 +141,28 @@ open.
   `Amphora/UI/*` for every view's design).
 
 ## Log
+
+- 2026-12-14 — **A9.2 landed — silence-proofing the playback path**:
+  two guards so the class of defect behind A9.1 can never again look
+  like "nothing happened". (1) A **startup watchdog**: a play command
+  arms a 20 s timer; if the engine has not reached `STATE_READY` by
+  then — still idle, or buffering without the buffered position
+  advancing — the user gets "Audio didn't start. Check your connection
+  and try again." instead of a silent, happy-looking UI. A stream
+  that is still downloading keeps the watchdog waiting (the timer
+  re-arms while the buffer grows), so a slow connection is slow, not
+  broken; `STATE_READY`, a player error and `stop()` cancel it.
+  (2) A **command-error guard**: `withController` now wraps the
+  command in a try/catch, so a throwing controller command surfaces a
+  retryable "Playback failed. Tap play to try again." instead of
+  crashing the coroutine (only the exception *type* is logged — a
+  message can carry a tokenized stream URL). The Media3 1.8.0
+  bytecode was checked while doing this: the default session accepts
+  media items (`MediaSession.Callback.onAddMediaItems` takes any item
+  with a local configuration — ours carry a URI) and ExoPlayer
+  advertises `COMMAND_CHANGE_MEDIA_ITEMS` / `COMMAND_SET_MEDIA_ITEM`,
+  so the controller's `addMediaItems` path is permitted. Local gate
+  green: `:core:test` + `:app:assembleDebug`.
 
 - 2026-12-14 — **A9.1 landed — the playback-command fix (the "play
   does nothing" bug)**: user report — radio + Pandora stations fetch

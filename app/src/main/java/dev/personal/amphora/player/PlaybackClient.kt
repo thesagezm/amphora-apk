@@ -189,6 +189,23 @@ class PlaybackClient(private val context: Context) {
 
     private var connectionAttempts = 0
 
+    /**
+     * The watchdog against a **silent** no-start. When a play command
+     * goes out and the engine has not reached a ready state shortly
+     * after, the failure surfaces as an error the user can see and
+     * retry — the exact shape of the defect this guards against (a
+     * command that never reached ExoPlayer left the UI silent and
+     * happy-looking).
+     *
+     * A stream that is still *loading* is not a failure: the watchdog
+     * waits as long as the buffered position keeps advancing (a slow
+     * connection is slow, not broken).
+     */
+    private var startupWatchdog: kotlinx.coroutines.Job? = null
+
+    /** Bumped on every arm/cancel so a stale watchdog cannot fire. */
+    private var startupGeneration = 0
+
     init {
         connect()
         // The 0.5 s time observer (iOS addPeriodicTimeObserver): updates
@@ -263,7 +280,19 @@ class PlaybackClient(private val context: Context) {
     private fun withController(block: (MediaController) -> Unit) {
         scope.launch {
             val controller = awaitController() ?: return@launch
-            block(controller)
+            try {
+                block(controller)
+            } catch (error: Exception) {
+                // A command that throws must not take the app down and
+                // must not stay silent either — the type is logged (a
+                // message can carry a tokenized stream URL), the user
+                // gets a retryable message.
+                AppLog.error(
+                    "playback command failed: ${error.javaClass.simpleName}",
+                    AppLog.Category.playback,
+                )
+                fail("Playback failed. Tap play to try again.")
+            }
         }
     }
 
@@ -320,6 +349,7 @@ class PlaybackClient(private val context: Context) {
         controller.addMediaItems(items)
         controller.prepare()
         controller.play()
+        armStartupWatchdog()
         _elapsed.value = 0.0
         _duration.value = track.duration.toDouble()
         // currentTrack / state / needMore arrive via the session's
@@ -358,6 +388,7 @@ class PlaybackClient(private val context: Context) {
         controller.addMediaItems(listOf(item))
         controller.prepare()
         controller.play()
+        armStartupWatchdog()
         _elapsed.value = 0.0
         _duration.value = 0.0
         // currentTrack / state arrive via the session's transition
@@ -453,6 +484,7 @@ class PlaybackClient(private val context: Context) {
 
     /** Stops playback and clears the queue (sign-out, station switch). */
     fun stop() = withController { controller ->
+        cancelStartupWatchdog()
         controller.clearMediaItems()
         controller.stop()
         // currentTrack / elapsed / duration / state flow through the
@@ -558,9 +590,54 @@ class PlaybackClient(private val context: Context) {
 
     private fun fail(message: String) {
         AppLog.error("playback failed: $message", AppLog.Category.playback)
+        cancelStartupWatchdog()
         _errorMessage.value = message
         publishState()
         onPlaybackFailed?.invoke(message)
+    }
+
+    /**
+     * Starts the "did the audio actually start?" watchdog. It fires
+     * [STARTUP_TIMEOUT_MS] later: if the engine never left the idle
+     * state, or is still loading without making progress, the user
+     * gets an error instead of silence.
+     */
+    private fun armStartupWatchdog() {
+        startupGeneration++
+        val generation = startupGeneration
+        startupWatchdog?.cancel()
+        val controller = connected
+        val bufferedAtStart = controller?.bufferedPosition ?: 0L
+        startupWatchdog = scope.launch {
+            delay(STARTUP_TIMEOUT_MS)
+            if (generation != startupGeneration) return@launch
+            val live = connected ?: return@launch
+            when (live.playbackState) {
+                Player.STATE_READY -> return@launch
+                Player.STATE_BUFFERING -> {
+                    // Still loading — fine only if the download is
+                    // actually moving. Otherwise it is a stalled start.
+                    if (live.bufferedPosition > bufferedAtStart) {
+                        startupGeneration++
+                        armStartupWatchdog()
+                        return@launch
+                    }
+                }
+                else -> Unit
+            }
+            AppLog.error(
+                "playback did not start (state=${live.playbackState})",
+                AppLog.Category.playback,
+            )
+            fail("Audio didn't start. Check your connection and try again.")
+        }
+    }
+
+    /** Stops the watchdog — the engine is ready, or playback stopped. */
+    private fun cancelStartupWatchdog() {
+        startupGeneration++
+        startupWatchdog?.cancel()
+        startupWatchdog = null
     }
 
     /** The state machine — the port of syncStateWithPlayer. A `failed`
@@ -639,6 +716,11 @@ class PlaybackClient(private val context: Context) {
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_READY) {
+                // The audio is prepared and ready — the watchdog's job
+                // is done.
+                cancelStartupWatchdog()
+            }
             if (playbackState == Player.STATE_ENDED) {
                 // The last item finished with no successor: the port of
                 // the end-of-queue branch of handleItemEnded.
@@ -683,7 +765,6 @@ class PlaybackClient(private val context: Context) {
      * callbacks off Player.Listener).
      */
     private val controllerListener = object : MediaController.Listener {
-
         /**
          * The engine went away (the service was killed, the session was
          * disconnected). Commands would go nowhere, so drop the dead
@@ -702,5 +783,15 @@ class PlaybackClient(private val context: Context) {
             connectionAttempts = 0
             connect()
         }
+    }
+
+    private companion object {
+        /**
+         * How long the engine may take to start before the app calls it
+         * a failed start. Generous enough for a slow mobile network
+         * (a stream that is still downloading keeps the watchdog
+         * waiting), tight enough that a broken start is not silent.
+         */
+        const val STARTUP_TIMEOUT_MS = 20_000L
     }
 }
