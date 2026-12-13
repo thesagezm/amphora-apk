@@ -142,6 +142,22 @@ still open.
 
 ## Log
 
+- 2026-12-14 — **A9.3 landed — the diagnostics playback line**:
+  `PlaybackClient` exposes `isConnected` (a StateFlow, true while the
+  MediaController is connected), and DiagnosticsView's device summary
+  grows a `playback:` line — the Android counterpart of iOS's `route:`
+  line, which answered "where is the audio going right now" on iOS.
+  It reports the engine's connection state, the playback state, the
+  current track (artist — title, never the stream URL) and the last
+  error. The point is on-device verification without adb: if audio
+  does not start, the Diagnostics screen now says whether the engine
+  is even connected (`engine not connected`), what it is doing
+  (`idle · …`), or what it complained about (`error: …`) — the
+  information the A9.1 report needed and did not have. The iOS
+  screen has no such section, so the port keeps the same structure
+  (one monospace summary block) rather than adding a new section.
+  Local gate green: `:core:test` + `:app:assembleDebug`.
+
 - 2026-12-14 — **A9.2 landed — silence-proofing the playback path**:
   two guards so the class of defect behind A9.1 can never again look
   like "nothing happened". (1) A **startup watchdog**: a play command

@@ -108,6 +108,15 @@ class PlaybackClient(private val context: Context) {
     private val _volume = MutableStateFlow(1f)
     val volume: StateFlow<Float> = _volume
 
+    /**
+     * Whether the playback engine is connected right now (the Android
+     * counterpart of iOS's audio-route line in the diagnostics report —
+     * "where the audio is going"). A disconnected engine means every
+     * command is a no-op, so it is the one fact worth reporting.
+     */
+    private val _isConnected = MutableStateFlow(false)
+    val isConnected: StateFlow<Boolean> = _isConnected
+
     val isPlaying: Boolean
         get() = _state.value == PlaybackState.playing || _state.value == PlaybackState.buffering
 
@@ -250,6 +259,7 @@ class PlaybackClient(private val context: Context) {
                     controllerDeferred.complete(controller)
                     controller.addListener(playerListener)
                     connectionAttempts = 0
+                    _isConnected.value = true
                     AppLog.info("media controller connected", AppLog.Category.playback)
                     publishState()
                     requestMoreTracksIfNeeded()
@@ -775,6 +785,7 @@ class PlaybackClient(private val context: Context) {
             AppLog.error("media controller disconnected", AppLog.Category.playback)
             if (connected !== controller) return
             connected = null
+            _isConnected.value = false
             val failed = controllerDeferred
             controllerDeferred = kotlinx.coroutines.CompletableDeferred()
             failed.completeExceptionally(

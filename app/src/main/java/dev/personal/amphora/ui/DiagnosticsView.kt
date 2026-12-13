@@ -13,7 +13,11 @@
 //  - `ShareLink` → an ACTION_SEND chooser intent.
 //  - The device summary reads Build.* + PackageManager (no utsname);
 //    the audio-route line is omitted — the route picker is out of
-//    scope, so the port cannot claim a route it does not track.
+//    scope, so the port cannot claim a route it does not track. Its
+//    place in the report is taken by a `playback:` line (the engine's
+//    connection state, what it is playing, its last error), which
+//    answers the question the route line answered on iOS: where is
+//    the audio going right now.
 //  - `UIPasteboard` → the Compose clipboard.
 //
 
@@ -40,6 +44,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,6 +75,15 @@ fun DiagnosticsView(store: AmphoraStore) {
     var crashText by remember { mutableStateOf<String?>(null) }
     var didCopy by remember { mutableStateOf(false) }
 
+    // The playback line (the Android counterpart of iOS's `route:` line
+    // — where the audio is going right now). A disconnected engine means
+    // every play command is a no-op, so it is the one fact worth
+    // reporting when audio does not start.
+    val isConnected by store.player.isConnected.collectAsState()
+    val playbackState by store.player.state.collectAsState()
+    val currentTrack by store.player.currentTrack.collectAsState()
+    val playbackError by store.player.errorMessage.collectAsState()
+
     // `.task { refresh() }` — flush the file mirror to disk and re-read
     // everything, including the previous session's crash report.
     LaunchedEffect(Unit) {
@@ -79,8 +93,14 @@ fun DiagnosticsView(store: AmphoraStore) {
     }
 
     val logLines = if (logText.isEmpty()) 0 else logText.split("\n").size
+    val playbackSummary = playbackSummary(
+        isConnected = isConnected,
+        state = playbackState,
+        track = currentTrack,
+        error = playbackError,
+    )
     val reportText = buildString {
-        append(deviceSummary(context))
+        append(deviceSummary(context, playbackSummary))
         append("\n\n")
         crashText?.let {
             append("--- last crash ---\n$it\n\n")
@@ -176,7 +196,7 @@ fun DiagnosticsView(store: AmphoraStore) {
                 }
                 DiagnosticsSection("Device") {
                     Text(
-                        text = deviceSummary(context),
+                        text = deviceSummary(context, playbackSummary),
                         fontSize = 11.sp,
                         fontFamily = FontFamily.Monospace,
                         color = secondaryColor(theme),
@@ -226,8 +246,9 @@ private fun DiagnosticsSection(
 }
 
 /** The device summary (iOS `deviceSummary`, the `utsname` + bundle
- *  info port). */
-private fun deviceSummary(context: android.content.Context): String {
+ *  info port) plus the playback line — the Android counterpart of
+ *  iOS's `route:` line. */
+private fun deviceSummary(context: android.content.Context, playback: String): String {
     val version = try {
         val info = context.packageManager.getPackageInfo(context.packageName, 0)
         "${info.versionName ?: "?"} (${info.versionCode})"
@@ -238,7 +259,30 @@ private fun deviceSummary(context: android.content.Context): String {
         append("device: ${android.os.Build.MODEL}")
         append("\nos: Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})")
         append("\napp: $version")
+        append("\nplayback: $playback")
     }
+}
+
+/**
+ * Where the audio is going right now. A playback problem is reported
+ * from the device, so the report says whether the engine is connected,
+ * what it is doing and what it last complained about.
+ */
+private fun playbackSummary(
+    isConnected: Boolean,
+    state: dev.personal.amphora.player.PlaybackState,
+    track: pandoracore.Track?,
+    error: String?,
+): String {
+    if (!isConnected) return "engine not connected"
+    val parts = mutableListOf(state.name)
+    if (track != null) {
+        val title = track.title.ifBlank { "Untitled" }
+        val artist = track.artist.ifBlank { "Unknown artist" }
+        parts += "$artist — $title"
+    }
+    error?.let { parts += "error: $it" }
+    return parts.joinToString(" · ")
 }
 
 /** The ShareLink port: an ACTION_SEND chooser over plain text. */
