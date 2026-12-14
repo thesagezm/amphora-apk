@@ -14,6 +14,7 @@
 package dev.personal.amphora.pandora
 
 import java.io.IOException
+import java.io.InterruptedIOException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
@@ -40,10 +41,21 @@ import pandoracore.TransportRequest
 
 /** The reason classification the iOS URLError path provided: a timeout
  *  is not offline, offline is not a generic failure — the UI copy
- *  distinguishes all three. */
-fun classifyIOException(error: IOException): String = when (error) {
-    is SocketTimeoutException -> "timeout"
-    is UnknownHostException, is ConnectException -> "unreachable"
+ *  distinguishes all three.
+ *
+ *  The JVM has no URLError, so the causes arrive as exceptions: a
+ *  socket timeout (`SocketTimeoutException`), OkHttp's own call
+ *  timeout (an `InterruptedIOException` carrying the message
+ *  "timeout"), an unknown host or a refused connection (the network
+ *  is not there), and everything else (a TLS failure, a reset
+ *  connection) as a plain network failure. */
+fun classifyIOException(error: IOException): String = when {
+    error is SocketTimeoutException -> "timeout"
+    // OkHttp's call timeout: an InterruptedIOException whose message is
+    // exactly "timeout" — without this the app's own request timeout
+    // reported itself as a generic network failure.
+    error is InterruptedIOException && error.message == "timeout" -> "timeout"
+    error is UnknownHostException || error is ConnectException -> "unreachable"
     else -> "network failure"
 }
 

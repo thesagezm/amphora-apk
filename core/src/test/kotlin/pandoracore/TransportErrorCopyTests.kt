@@ -10,8 +10,8 @@
 //
 //  Divergence from iOS: `testURLErrorClassification` is not ported here —
 //  URLError is Apple-only. The cause classification (timeout / unreachable
-//  / network failure) lives in the app-side OkHttp adapter, whose tests
-//  cover the same mapping.
+//  / network failure) lives in the app-side OkHttp adapter, whose own
+//  test covers the same mapping (`TransportErrorClassificationTest`).
 //
 
 package pandoracore

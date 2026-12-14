@@ -45,6 +45,16 @@ user's to run.
 
 ## Queue (pending, in order)
 
+- **A9.12 — Last.fm settings parity (iOS)**: the iOS Settings' Last.fm
+  block carries three switches and three sliders the Android port
+  lacks: "Scrobble tracks" (only the now-playing line), "Now playing",
+  "Primary Artist Only" (the `ScrobblePolicy.primaryArtist` split that
+  A9.10c ported), and the rule knobs (minimum song duration, delay
+  percentage, maximum delay) — with the scrobble going out *during*
+  the song when the position crosses the threshold (iOS's
+  `playbackTick`), not only when the track ends. The core policy is
+  in place; the app side (Settings toggles + sliders, the tick, the
+  persisted preferences) is not.
 - **A7 verification (user)**: Radio tab → Discover → Popular loads;
   search finds stations; tap a station → audio starts, the row
   highlights, the mini-player shows the station tile; LIVE badge
@@ -159,6 +169,31 @@ user's to run.
   `Amphora/UI/*` for every view's design).
 
 ## Log
+
+- 2026-12-14 — **A9.10c landed — the scrobble rule is BitChord's now,
+  and the transport failure classification has a test at last**:
+  the Kotlin `ScrobblePolicy` still carried pithos's rule (past 240 s
+  or past the midpoint) while the iOS core carries BitChord's (the
+  scrobble is earned once the song has been *played* for
+  min(delayPercent × duration, maxDelaySeconds), with the rule's
+  knobs — a minimum duration, a delay percentage and a cap —
+  adjustable, plus the "primary artist only" credit split). Ported:
+  `ScrobblePolicy.scrobbleThreshold(...)`, the tunable
+  `shouldScrobble(...)` and `primaryArtist(...)` (BitChord's
+  separators verbatim: ", " / " & " / " ＆ ", so "AC/DC" stays
+  intact and a leading separator falls back to the whole credit),
+  and the two iOS cases that had no Kotlin counterpart; the old
+  pithos-rule test was replaced by iOS's BitChord case. The app's
+  scrobbler inherits the new rule through the same call site. The
+  other gap from the survey — iOS's `testURLErrorClassification` —
+  has no home in `:core` (URLError is Apple-only), so it landed
+  with the adapter that does the classification, and it found a real
+  bug: OkHttp's own call timeout arrives as an
+  `InterruptedIOException("timeout")`, not a `SocketTimeoutException`,
+  so the app's request timeout reported itself as a generic "network
+  failure" and the user saw "Couldn't reach Pandora" instead of
+  "Pandora took too long to respond". The classifier now knows both
+  timeout shapes. `:core` is 402 tests, `:app` 10.
 
 - 2026-12-14 — **A9.10b landed — the swept lyric line's math (the
   `LyricSweep` core seam)**: the iOS core carries `LyricSweep.swift`

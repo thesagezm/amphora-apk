@@ -42,6 +42,7 @@
 package pandoracore
 
 import java.security.MessageDigest
+import kotlin.math.min
 import kotlinx.serialization.Serializable
 
 // MARK: Models
@@ -118,19 +119,67 @@ object LastFmSigning {
 object ScrobblePolicy {
 
     /**
-     * Pithos's scrobble decision (`plugins/lastfm.py`): the track is not
-     * an advertisement, is longer than 30 seconds, and was played past
-     * 240 seconds or past its midpoint. `position` is how far into the
-     * track playback reached when it ended (natural end or skip).
+     * The playing-time position at which a track earns its scrobble:
+     * min(delayPercent × duration, maxDelaySeconds) — BitChord's
+     * rule, with its defaults. Null when the track can never earn one
+     * (an advertisement, or not longer than `minDuration`).
+     *
+     * The caller compares the *playing* position against this on
+     * every playback tick — `elapsed` advances only while playing,
+     * so a tick comparison is BitChord's pause-aware timer without
+     * the timer machinery.
+     */
+    fun scrobbleThreshold(
+        duration: Double,
+        isAdvertisement: Boolean,
+        minDuration: Double = 30.0,
+        delayPercent: Double = 0.5,
+        maxDelaySeconds: Double = 180.0,
+    ): Double? {
+        if (isAdvertisement || duration <= minDuration) return null
+        return min(duration * delayPercent, maxDelaySeconds)
+    }
+
+    /**
+     * Whether `position` (the playing time reached) has crossed the
+     * track's scrobble threshold. Parameters carry BitChord's
+     * defaults; the app passes the user's settings.
      */
     fun shouldScrobble(
         duration: Double,
         position: Double,
         isAdvertisement: Boolean,
-    ): Boolean =
-        !isAdvertisement &&
-            duration > 30 &&
-            (position > 240 || position > duration / 2)
+        minDuration: Double = 30.0,
+        delayPercent: Double = 0.5,
+        maxDelaySeconds: Double = 180.0,
+    ): Boolean {
+        val threshold = scrobbleThreshold(
+            duration = duration,
+            isAdvertisement = isAdvertisement,
+            minDuration = minDuration,
+            delayPercent = delayPercent,
+            maxDelaySeconds = maxDelaySeconds,
+        ) ?: return false
+        return position >= threshold
+    }
+
+    /**
+     * BitChord's primary-artist credit split ("scrobble primary
+     * artist only"): the first credited artist, for services that
+     * mishandle joint credits. Splits on ", " / " & " / " ＆ " — the
+     * original value survives when no separator is present, so
+     * "AC/DC" stays intact (a slash is not a separator), and a
+     * leading separator falls back to the whole credit.
+     */
+    fun primaryArtist(artist: String): String {
+        // ", " / " & " / " ＆ " — BitChord's separators verbatim. A
+        // "feat." credit is deliberately not split (theirs doesn't
+        // either).
+        val separator = Regex("\\s*,\\s*|\\s+&\\s+|\\s+＆\\s+")
+        val match = separator.find(artist) ?: return artist
+        val prefix = artist.substring(0, match.range.first).trim()
+        return if (prefix.isEmpty()) artist else prefix
+    }
 }
 
 // MARK: Transport

@@ -386,22 +386,145 @@ class LastFmTests {
         assertEquals(LastFmError.Malformed, e)
     }
 
-    // MARK: Scrobble policy (pithos rule)
+    // MARK: Scrobble policy (BitChord's rule)
 
     @Test
-    fun policyMirrorsPithosRule() {
-        // Ads never scrobble.
-        assertFalse(ScrobblePolicy.shouldScrobble(duration = 200.0, position = 200.0, isAdvertisement = true))
-        // Tracks of 30 s or shorter never scrobble (pithos: duration > 30).
-        assertFalse(ScrobblePolicy.shouldScrobble(duration = 30.0, position = 30.0, isAdvertisement = false))
-        // Past the midpoint, but not at it.
-        assertFalse(ScrobblePolicy.shouldScrobble(duration = 100.0, position = 50.0, isAdvertisement = false))
-        assertTrue(ScrobblePolicy.shouldScrobble(duration = 100.0, position = 50.5, isAdvertisement = false))
-        // Past 240 s, but not at it.
-        assertFalse(ScrobblePolicy.shouldScrobble(duration = 600.0, position = 240.0, isAdvertisement = false))
-        assertTrue(ScrobblePolicy.shouldScrobble(duration = 600.0, position = 241.0, isAdvertisement = false))
-        // Early skip: neither rule met.
-        assertFalse(ScrobblePolicy.shouldScrobble(duration = 600.0, position = 30.0, isAdvertisement = false))
+    fun policyMirrorsBitChordRule() {
+        // Ads never scrobble, at any position.
+        assertFalse(
+            ScrobblePolicy.shouldScrobble(
+                duration = 200.0,
+                position = 200.0,
+                isAdvertisement = true,
+            )
+        )
+        // Tracks of 30 s or shorter never scrobble (BitChord:
+        // duration <= minSongDuration).
+        assertFalse(
+            ScrobblePolicy.shouldScrobble(
+                duration = 30.0,
+                position = 30.0,
+                isAdvertisement = false,
+            )
+        )
+        // A 4-minute song: threshold = min(50 % · 240, 180) = 120 s.
+        // The crossing fires at the threshold, not after it.
+        assertFalse(
+            ScrobblePolicy.shouldScrobble(
+                duration = 240.0,
+                position = 119.0,
+                isAdvertisement = false,
+            )
+        )
+        assertTrue(
+            ScrobblePolicy.shouldScrobble(
+                duration = 240.0,
+                position = 120.0,
+                isAdvertisement = false,
+            )
+        )
+        // A 10-minute song: the 180 s cap binds before the midpoint
+        // (min(300, 180) = 180).
+        assertFalse(
+            ScrobblePolicy.shouldScrobble(
+                duration = 600.0,
+                position = 179.0,
+                isAdvertisement = false,
+            )
+        )
+        assertTrue(
+            ScrobblePolicy.shouldScrobble(
+                duration = 600.0,
+                position = 180.0,
+                isAdvertisement = false,
+            )
+        )
+        // Just over the 30 s floor: threshold = min(15.5, 180) = 15.5.
+        assertFalse(
+            ScrobblePolicy.shouldScrobble(
+                duration = 31.0,
+                position = 15.0,
+                isAdvertisement = false,
+            )
+        )
+        assertTrue(
+            ScrobblePolicy.shouldScrobble(
+                duration = 31.0,
+                position = 16.0,
+                isAdvertisement = false,
+            )
+        )
+    }
+
+    @Test
+    fun policyTunableParameters() {
+        // The app passes the user's sliders: min 60 s, 75 %, max 300 s.
+        // A 10-minute song: threshold = min(450, 300) = 300 s.
+        assertFalse(
+            ScrobblePolicy.shouldScrobble(
+                duration = 600.0,
+                position = 299.0,
+                isAdvertisement = false,
+                minDuration = 60.0,
+                delayPercent = 0.75,
+                maxDelaySeconds = 300.0,
+            )
+        )
+        assertTrue(
+            ScrobblePolicy.shouldScrobble(
+                duration = 600.0,
+                position = 300.0,
+                isAdvertisement = false,
+                minDuration = 60.0,
+                delayPercent = 0.75,
+                maxDelaySeconds = 300.0,
+            )
+        )
+        // minDuration gates by duration, not position: a 50 s song
+        // never earns a scrobble under a 60 s floor.
+        assertNull(
+            ScrobblePolicy.scrobbleThreshold(
+                duration = 50.0,
+                isAdvertisement = false,
+                minDuration = 60.0,
+                delayPercent = 0.5,
+                maxDelaySeconds = 180.0,
+            )
+        )
+        // Ads have no threshold at all.
+        assertNull(
+            ScrobblePolicy.scrobbleThreshold(duration = 600.0, isAdvertisement = true)
+        )
+        // Default threshold of the defaults: 4-minute song → 120 s.
+        assertEquals(
+            120.0,
+            ScrobblePolicy.scrobbleThreshold(duration = 240.0, isAdvertisement = false)!!,
+            0.0001,
+        )
+    }
+
+    @Test
+    fun primaryArtistCreditSplit() {
+        // BitChord's separators: ", " / " & " / full-width " ＆ " —
+        // the comma needs no surrounding spaces, both ampersand forms
+        // require them (verbatim from their regex).
+        assertEquals("Alice", ScrobblePolicy.primaryArtist("Alice, Bob"))
+        assertEquals("Alice", ScrobblePolicy.primaryArtist("Alice,Bob"))
+        assertEquals("Alice", ScrobblePolicy.primaryArtist("Alice & Bob"))
+        assertEquals("Alice", ScrobblePolicy.primaryArtist("Alice ＆ Bob"))
+        // Glued ampersands are not separators, faithfully.
+        assertEquals("Alice＆Bob", ScrobblePolicy.primaryArtist("Alice＆Bob"))
+        // A slash is not a separator — "AC/DC" stays intact.
+        assertEquals("AC/DC", ScrobblePolicy.primaryArtist("AC/DC"))
+        // A "feat." credit is deliberately not split (BitChord's
+        // separators don't carry it either).
+        assertEquals("Alice feat. Bob", ScrobblePolicy.primaryArtist("Alice feat. Bob"))
+        // A leading separator would produce a blank first credit —
+        // fall back to the whole value.
+        assertEquals("& Garfunkel", ScrobblePolicy.primaryArtist("& Garfunkel"))
+        // The documented cost, kept from BitChord: joint names split
+        // too — the toggle is user-controlled and defaults off.
+        assertEquals("Simon", ScrobblePolicy.primaryArtist("Simon & Garfunkel"))
     }
 
     // MARK: Form encoding
