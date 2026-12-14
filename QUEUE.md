@@ -15,11 +15,12 @@ before porting any view).
 ## Current Milestone
 
 **A9** — robustness & parity pass (session-expiry soak, offline states,
-accessibility, output switching, device demo checklist). **A9.1–A9.7
+accessibility, output switching, device demo checklist). **A9.1–A9.8
 landed (2026-12-14): the playback-command fix + the silence-proofing
 + the diagnostics playback line + the gate's regression test + the
 engine-recovery path + the playback-surface accessibility pass + the
-offline-state path** — the MediaController's connection gate was never
+offline-state path + the session-expiry soak** — the MediaController's
+connection gate was never
 completed, so every play/pause/enqueue command waited forever and no
 audio ever reached ExoPlayer (reported by the user: both radio and
 Pandora stations fetched fine, but tapping play did nothing); a startup
@@ -28,10 +29,13 @@ into a visible, retryable error, the Diagnostics screen reports the
 engine's state on-device, the gate's contract is covered by unit tests,
 a command re-arms a dead engine instead of staying mute, the player
 surfaces meet the 48 dp touch-target floor with spoken labels and
-states, and the app now knows its network path (iOS's `isOffline`
+states, the app now knows its network path (iOS's `isOffline`
 parity: the offline copy, the wifi glyph and the one-shot reload when
-the path returns). A8 remains code-complete; the A9 surface is still
-open.
+the path returns), and the session manager now behaves like iOS's
+actor on expiry: one re-login per burst (never one per request), a
+failed re-login that keeps the stale session retryable, and a sign-out
+that cancels the login still running. A8 remains code-complete; the A9
+surface is still open.
 
 ## Queue (pending, in order)
 
@@ -149,6 +153,48 @@ open.
   `Amphora/UI/*` for every view's design).
 
 ## Log
+
+- 2026-12-14 — **A9.8 landed — the session-expiry soak (one re-login
+  per burst, a failed one that stays retryable, a sign-out that
+  cancels)**: reading iOS's `SessionManager` against the Kotlin port
+  found three real gaps, all in the path a long-dead session walks:
+  (1) the Kotlin `loginLocked` reset the credentials/tokens *before* the
+  login attempt, so a transport failure during a transparent re-login
+  wiped the session outright — iOS's `establishSession` assigns only
+  after the user login answers, so a failed attempt on a slow link
+  leaves the stale session in place and the next call can retry when
+  the link recovers; (2) the burst contract was missing entirely — iOS
+  does ONE re-login per expiry burst (the actor serializes the callers,
+  the in-flight login is shared, and a landed login serves the
+  stragglers for 10 s), while the Kotlin port could pay a full
+  partner+user login per request; (3) the modes path re-logged in
+  through the destructive `login()`, and a sign-out could not cancel a
+  login still running (the Swift actor can run `signOut` during an
+  `await`; a Kotlin `Mutex` cannot — waiting for it would deadlock the
+  very cancellation it is meant to perform). Now: `establishSession`
+  is atomic (nothing mutates until the user login answers, the client's
+  request context is put back when an attempt fails), `reloginLocked`
+  is the port of iOS's `relogin()` (one login per burst, the 10 s
+  freshness window serving the stragglers, `lastReloginAt` cleared on
+  sign-out), the modes 401/403 path re-logs in through the same
+  non-destructive seam, and sign-out bumps a session *generation* the
+  in-flight attempt checks after each round trip — so a sign-out
+  cancels the running login instead of being undone by it (the login
+  must not proceed past its next request). Port delta: the generation
+  counter replaces iOS's `Task.cancel()` — the Kotlin manager has no
+  child task to cancel, so the attempt aborts by itself when it
+  notices the generation moved. `core/src/test/.../ReloginBurstTests.kt`
+  is the Kotlin port of iOS's `ReloginBurstTests.swift` — six cases
+  (concurrent expiries share one login, a straggler inside the window
+  replays without a login, a straggler after it logs in again, a failed
+  re-login surfaces the real transport error and leaves the session
+  retryable, a call arriving mid-re-login waits instead of sending, and
+  a sign-out cancels the in-flight login). Both defect tests were
+  checked against the old behaviour: with the destructive re-login the
+  failed-login case fails, and with the mutex-based sign-out the
+  cancellation case fails (it deadlocks on the login it is meant to
+  cancel). Local gate green: `:core:test` 378/378 + `:app:testDebugUnitTest`
+  7/7 + `:app:assembleDebug`.
 
 - 2026-12-14 — **A9.7 landed — the app knows it is offline from the
   path, not from a failed request**: the iOS app watches the network

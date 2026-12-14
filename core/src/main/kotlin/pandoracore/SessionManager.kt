@@ -20,6 +20,7 @@
 package pandoracore
 
 import java.time.Instant
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
@@ -116,6 +117,30 @@ class SessionManager(
 
     private val mutex = Mutex()
 
+    /**
+     * When the last re-login landed. A straggler — a request sent with
+     * the old token before the re-login finished — arrives 1001 within
+     * this window and replays straight away instead of triggering a
+     * second full login. The fresh session is already in the context.
+     */
+    @Volatile private var lastReloginAt: Instant? = null
+
+    /**
+     * Bumped by every sign-out. A login still in flight compares the
+     * generation it started with after each network round trip and
+     * aborts when it has moved on — the port of iOS's
+     * `reloginTask?.cancel()` in `signOut()`: the login must not land
+     * after the user signed out and re-persist the session.
+     */
+    private val sessionGeneration = AtomicLong(0)
+
+    /**
+     * Guards the session fields themselves (credentials, tokens,
+     * subscriber) against the sign-out path, which does not take the
+     * request mutex — see [signOut].
+     */
+    private val stateLock = Any()
+
     /** Current session, null when signed out. */
     val session: SessionTokens?
         get() = tokens
@@ -134,20 +159,37 @@ class SessionManager(
      * Full connect flow (pithos `Pandora.connect`): partner login →
      * syncTime decode → user login → store. Resets any prior session first,
      * exactly like the reference implementation.
+     *
+     * The transparent re-login uses [establishSession] directly: it
+     * replaces the session only when it lands, so a failed attempt on a
+     * slow link leaves the stale session in place and the next call can
+     * retry when the link recovers, instead of finding an unauthenticated
+     * manager.
      */
     suspend fun login(username: String, password: String): SessionTokens = mutex.withLock {
-        loginLocked(username, password)
+        // Reset — a failed sign-in must not leave a half-live session.
+        synchronized(stateLock) {
+            credentials = null
+            tokens = null
+            subscriber = false
+        }
+        client.context = URLBuilder.Context()
+        establishSession(username, password)
     }
 
-    /** The login body — the caller either holds the mutex (`login`,
-     *  re-auth inside `authenticatedRequest`) or serializes another way
-     *  (Kotlin Mutex is not re-entrant, unlike a Swift actor). */
-    private suspend fun loginLocked(username: String, password: String): SessionTokens {
-        // Reset — a failed re-auth must not leave a half-live session.
-        credentials = null
-        tokens = null
-        subscriber = false
-        client.context = URLBuilder.Context()
+    /**
+     * Partner login → syncTime offset → user login → assign + store,
+     * atomically: nothing mutates until the user login has answered.
+     *
+     * The caller either holds the mutex (`login`, the re-login inside
+     * `authenticatedRequest`) or serializes another way — a Kotlin Mutex
+     * is not re-entrant, unlike a Swift actor.
+     */
+    private suspend fun establishSession(username: String, password: String): SessionTokens {
+        // The sign-out generation this attempt belongs to: a sign-out
+        // that lands mid-flight aborts the attempt instead of letting it
+        // persist a session the user just ended.
+        val generation = sessionGeneration.get()
 
         // 1. Partner login — plain JSON body (no Blowfish), no auth query.
         val partner = client.request(
@@ -164,6 +206,10 @@ class SessionManager(
         val partnerId = idField(partner, "partnerId")
         val partnerToken = partner.string("partnerAuthToken")
         val syncTimeHex = partner.string("syncTime")
+
+        // The sign-out may have landed while the partner call was on the
+        // wire: the attempt must not go on to the user login.
+        if (generation != sessionGeneration.get()) throw SessionManagerError.NotAuthenticated
 
         val localNow = now()
         val offset = timeOffset(
@@ -210,17 +256,63 @@ class SessionManager(
         )
 
         val newCredentials = Credentials(username = username, password = password)
-        credentials = newCredentials
-        tokens = newTokens
-        subscriber = isSubscriber
-        store?.save(
-            SessionRecord(
-                credentials = newCredentials,
-                tokens = newTokens,
-                isSubscriber = isSubscriber,
+        synchronized(stateLock) {
+            // A sign-out that landed during the user login wins: the
+            // attempt must not re-persist the session it just ended.
+            if (generation != sessionGeneration.get()) throw SessionManagerError.NotAuthenticated
+            credentials = newCredentials
+            tokens = newTokens
+            subscriber = isSubscriber
+            store?.save(
+                SessionRecord(
+                    credentials = newCredentials,
+                    tokens = newTokens,
+                    isSubscriber = isSubscriber,
+                )
             )
-        )
+        }
         return newTokens
+    }
+
+    /**
+     * The transparent re-login (the port of iOS's `relogin()`): one
+     * re-login per burst, with a short freshness window so a straggler
+     * replays against the session the last login established instead of
+     * triggering a second full login.
+     *
+     * A failed attempt leaves the stale session in place — the caller
+     * sees the real transport failure, and the next call can retry the
+     * login when the link recovers.
+     *
+     * The caller holds the mutex (Kotlin Mutex is not re-entrant).
+     */
+    private suspend fun reloginLocked() {
+        val creds = credentials ?: throw SessionManagerError.NotAuthenticated
+        // A landed re-login serves the stragglers that arrive right after
+        // it: a request that was already on the wire carrying the stale
+        // token is refused once, and its replay is served here — the fresh
+        // session is already in the context.
+        val landedAt = lastReloginAt
+        if (landedAt != null && now().epochSecond - landedAt.epochSecond < RELOGIN_FRESHNESS_SECONDS) {
+            return
+        }
+        val previousContext = client.context
+        val generation = sessionGeneration.get()
+        try {
+            establishSession(creds.username, creds.password)
+        } catch (error: Exception) {
+            // The attempt stamped the client's request context mid-flight
+            // (the partner context, after step 1). A failed attempt puts
+            // the previous one back, so the stale session keeps stamping
+            // requests coherently — and the next call can retry the login
+            // when the link recovers. A sign-out, though, cleared the
+            // context on purpose: putting the old one back would undo it.
+            if (generation == sessionGeneration.get()) {
+                client.context = previousContext
+            }
+            throw error
+        }
+        lastReloginAt = now()
     }
 
     /**
@@ -230,9 +322,11 @@ class SessionManager(
      */
     suspend fun restore(): Boolean = mutex.withLock {
         val record = store?.load() ?: return@withLock false
-        credentials = record.credentials
-        tokens = record.tokens
-        subscriber = record.isSubscriber
+        synchronized(stateLock) {
+            credentials = record.credentials
+            tokens = record.tokens
+            subscriber = record.isSubscriber
+        }
         client.context = URLBuilder.Context(
             partnerId = record.tokens.partnerId,
             partnerAuthToken = record.tokens.partnerAuthToken,
@@ -247,16 +341,32 @@ class SessionManager(
      * Signs out: drops the in-memory credentials/tokens and clears the
      * stored session record. Idempotent and offline (no network call) —
      * stopping playback and clearing app-level caches is the caller's job.
+     *
+     * A login still in flight is cancelled: it must not land after the
+     * sign-out and re-persist the session the user just ended (iOS:
+     * `reloginTask?.cancel()` in `signOut()`).
+     *
+     * Kotlin divergence: the Swift actor can run `signOut` while another
+     * task is suspended in `await` — the actor is re-entrant at
+     * suspension points. A Kotlin `Mutex` is not: taking it here would
+     * wait for the in-flight login to finish, which is exactly the
+     * cancellation this is meant to perform (a deadlock, in fact). So the
+     * sign-out does not take the mutex; it bumps the session generation
+     * instead, and the in-flight attempt aborts when it notices.
      */
-    suspend fun signOut() = mutex.withLock {
-        credentials = null
-        tokens = null
-        subscriber = false
-        client.context = URLBuilder.Context()
-        try {
-            store?.clear()
-        } catch (_: Exception) {
-            // Swift used `try?` — a failed clear never blocks sign-out.
+    suspend fun signOut() {
+        sessionGeneration.incrementAndGet()
+        synchronized(stateLock) {
+            credentials = null
+            tokens = null
+            subscriber = false
+            lastReloginAt = null
+            client.context = URLBuilder.Context()
+            try {
+                store?.clear()
+            } catch (_: Exception) {
+                // Swift used `try?` — a failed clear never blocks sign-out.
+            }
         }
         Unit
     }
@@ -267,6 +377,11 @@ class SessionManager(
      * Encrypted request under the current session. On fault 1001 (session
      * expired) re-logins with the in-memory credentials and replays exactly
      * once; a second 1001 (or any other error) is surfaced as-is.
+     *
+     * The re-login itself is **one per burst**: the mutex serializes the
+     * callers, so the requests that expire together share the login that
+     * the first one pays for — the next one finds the fresh session and
+     * replays against it.
      */
     suspend fun authenticatedRequest(
         method: String,
@@ -285,7 +400,7 @@ class SessionManager(
             )
         } catch (error: PandoraAPIError) {
             if (!error.isSessionExpired) throw error
-            loginLocked(username = creds.username, password = creds.password)
+            reloginLocked()
             // Retry once — a second 1001 lands here and propagates.
             client.request(
                 method = method,
@@ -572,9 +687,13 @@ class SessionManager(
         }
     }
 
+    /**
+     * The modes API's 401/403 signal — the same transparent re-login the
+     * legacy API uses, so a failed attempt leaves the stale session in
+     * place and the next call can retry when the link recovers.
+     */
     private suspend fun reloginAfterUnauthorized() {
-        val creds = credentials ?: throw SessionManagerError.NotAuthenticated
-        login(username = creds.username, password = creds.password)
+        mutex.withLock { reloginLocked() }
     }
 
     // MARK: Feedback
@@ -797,6 +916,12 @@ class SessionManager(
     }
 
     companion object {
+        /**
+         * How long a landed re-login serves arriving 1001 stragglers
+         * (the port of iOS's `SessionManager.reloginFreshnessWindow`).
+         */
+        const val RELOGIN_FRESHNESS_SECONDS: Long = 10
+
         /**
          * `offset = pandora_time − local_time`, where pandora_time is the
          * decrypted syncTime's bytes[4..<14] (pithos: `pandora_decrypt(...)[4:14]`).
