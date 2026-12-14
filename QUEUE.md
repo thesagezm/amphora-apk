@@ -162,6 +162,13 @@ checklist is the last piece, and it is the user's to run.
 
 ## Log
 
+- 2026-12-14 — **CI now runs the app's unit tests too (user-approved
+  2026-12-14)**: the workflow ran `:core:test` + `:app:assembleDebug`, so
+  the app module's own tests — the transport-failure classification, the
+  scrobbler, the store — were only ever run locally and a regression
+  could reach `main` green. `:app:testDebugUnitTest` is now a step of its
+  own, between the core tests and the APK assembly.
+
 - 2026-12-14 — **A9.12 landed — the Last.fm settings block matches iOS,
   and the scrobble goes out *during* the song**: the iOS Settings' Last.fm
   section carries three switches and three sliders the Android port
