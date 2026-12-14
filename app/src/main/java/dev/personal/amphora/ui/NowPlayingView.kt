@@ -66,6 +66,7 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.HearingDisabled
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PersonAdd
@@ -133,6 +134,8 @@ fun NowPlayingView(store: AmphoraStore, onDismiss: () -> Unit) {
     // the actions menu). A live stream has no speed — its edge cannot
     // be outpaced — so the entry is not offered for radio.
     var isShowingSpeedPicker by remember { mutableStateOf(false) }
+    // The stats sheet (iOS's `Track Stats`).
+    var isShowingStats by remember { mutableStateOf(false) }
     // The volume while the slider is being dragged. The level is
     // applied live, but it is only written to disk when the drag ends.
     var draftVolume by remember { mutableStateOf<Float?>(null) }
@@ -201,6 +204,23 @@ fun NowPlayingView(store: AmphoraStore, onDismiss: () -> Unit) {
                             onClick = {
                                 isShowingActions = false
                                 isShowingSleepTimer = true
+                            },
+                        )
+                        // "Track Stats" (iOS's `Track Stats` menu item):
+                        // what is playing, how it is streamed, where the
+                        // audio is going.
+                        DropdownMenuItem(
+                            text = { Text("Track Stats", color = labelColor(theme)) },
+                            leadingIcon = {
+                                Icon(
+                                    Icons.Rounded.Info,
+                                    contentDescription = null,
+                                    tint = labelColor(theme),
+                                )
+                            },
+                            onClick = {
+                                isShowingActions = false
+                                isShowingStats = true
                             },
                         )
                         if (isRadioStream) {
@@ -482,6 +502,18 @@ fun NowPlayingView(store: AmphoraStore, onDismiss: () -> Unit) {
             containerColor = theme.background,
         ) {
             SleepTimerSheet(store = store, onDismiss = { isShowingSleepTimer = false })
+        }
+    }
+    if (isShowingStats) {
+        val theme = Theme.tokens()
+        androidx.compose.material3.ModalBottomSheet(
+            onDismissRequest = { isShowingStats = false },
+            sheetState = androidx.compose.material3.rememberModalBottomSheetState(
+                skipPartiallyExpanded = true,
+            ),
+            containerColor = theme.background,
+        ) {
+            TrackStatsSheet(store = store, onDismiss = { isShowingStats = false })
         }
     }
     if (isShowingSpeedPicker) {
