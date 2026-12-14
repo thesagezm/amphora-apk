@@ -386,16 +386,7 @@ object Theme {
         )
     }
 
-    /**
-     * The full player's ambient backdrop, derived from the current
-     * artwork (brand fallback before artwork loads). Deliberately
-     * independent of the theme — the artwork colors the player.
-     */
-    fun playerBackground(colors: ArtworkColors): Brush = Brush.verticalGradient(
-        colors = listOf(colors.backgroundTop.asColor(), colors.backgroundBottom.asColor()),
-    )
 }
-
 /** The Compose mapping of a platform-free palette color. */
 fun PaletteColor.asColor(): Color = Color(red = red.toFloat(), green = green.toFloat(), blue = blue.toFloat())
 

@@ -15,7 +15,7 @@ before porting any view).
 ## Current Milestone
 
 **A9** — robustness & parity pass (session-expiry soak, offline states,
-accessibility, output switching, device demo checklist). **A9.1–A9.17
+accessibility, output switching, device demo checklist). **A9.1–A9.18
 landed (2026-12-14): the playback-command fix + the silence-proofing
 + the diagnostics playback line + the gate's regression test + the
 engine-recovery path + the playback-surface accessibility pass + the
@@ -48,11 +48,17 @@ live stream), the lyrics can be nudged when a synced track runs early
 or late (the iOS offset sheet: ±5 s in 0.1 s steps, remembered across
 launches, riding the lyrics clock only — the audio is never touched),
 the sung line rides above the scrubber on an interpolated clock (the
-iOS lyric strip + `LyricClock`), and the device demo checklist is the
+iOS lyric strip + `LyricClock`), the player sits in an artwork-driven
+mesh (the iOS `MeshBackdrop`), and the device demo checklist is the
 last piece, and it is the user's to run.
 
 ## Queue (pending, in order)
 
+- **A9.19 — the artwork flight + the Settings "Player" section (iOS
+  `ArtworkFlight`)**: iOS flies the cover from the mini-player into the
+  full player (and back), with a Settings switch for it ("the one thing
+  in the player that cannot be judged without seeing it"); the Android
+  port has neither the flight nor the section.
 - **A7 verification (user)**: Radio tab → Discover → Popular loads;
   search finds stations; tap a station → audio starts, the row
   highlights, the mini-player shows the station tile; LIVE badge
@@ -167,6 +173,27 @@ last piece, and it is the user's to run.
   `Amphora/UI/*` for every view's design).
 
 ## Log
+
+- 2026-12-14 — **A9.18 landed — the player sits in a room the cover
+  lights (the iOS `MeshBackdrop`)**: iOS's full player is not a
+  gradient — it is an artwork-driven mesh (iOS 18's `MeshGradient` fed
+  from the artwork palette: the palette's deep stops carry the floor,
+  the accent pools as the light, corners fall off toward black), and
+  the Android port still had the older two-part substitute (a vertical
+  gradient + a blur-ish glow ellipse). Ported: the mesh itself — the
+  3×3 control grid with the iOS's slightly pulled middle row (0.5 /
+  0.48 / 0.52), the nine derived colors (the top band, the accent
+  pool, the dominant field, the dimmed corners), and the status-bar
+  scrim that keeps the white glyphs legible over a bright cover. The
+  palette change is the iOS "one animated seam": the old mesh fades
+  out under the new one over 650 ms, so a station sweep reads as the
+  room re-lighting, never as a cut. Port delta: Compose has no
+  `MeshGradient`, so the mesh is sampled into a small bitmap (a 144×144
+  smoothstep interpolation of the control grid) and drawn scaled with
+  a bilinear filter — the derivation and the control points are the
+  iOS ones, unchanged; the interpolation is a smoothstep blend instead
+  of SwiftUI's spline. The old glow ellipse and the vertical
+  gradient are gone with it. `:core` is 402 tests, `:app` 21.
 
 - 2026-12-14 — **A9.17b landed — the sung line rides above the
   scrubber (the iOS `CurrentLyricStrip`)**: BitChord's strip shows the

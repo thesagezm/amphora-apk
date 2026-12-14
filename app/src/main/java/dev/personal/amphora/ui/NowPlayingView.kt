@@ -27,8 +27,9 @@
 //    scrollable Column); on phone portrait the layout is visually the
 //    same and the column scrolls when content is too tall, exactly as
 //    iOS's ScrollView does.
-//  - AmbientGlow's blur ellipse becomes a radial-gradient ellipse —
-//    Paint blur (RenderEffect) is API 31+ and this is a minSdk 26 app.
+//  - The backdrop is the artwork-driven mesh (iOS's `MeshBackdrop`),
+//    rendered as a sampled control grid — Compose has no
+//    `MeshGradient`; the derivation is the iOS one.
 //
 
 package dev.personal.amphora.ui
@@ -151,11 +152,12 @@ fun NowPlayingView(store: AmphoraStore, onDismiss: () -> Unit) {
         radioIdentification == dev.personal.amphora.store.RadioIdentification.identified
 
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Theme.playerBackground(palette)),
+        modifier = Modifier.fillMaxSize(),
     ) {
-        AmbientGlow(color = palette.accent.asColor())
+        // The room the cover lights (iOS's `MeshBackdrop`): an
+        // artwork-driven mesh — the palette's deep stops carry the
+        // floor, the accent pools as the light.
+        MeshBackdrop(colors = palette, modifier = Modifier.fillMaxSize())
         Column(modifier = Modifier.fillMaxSize()) {
             // The toolbar (iOS: leading ellipsis menu, inline
             // navigationTitle, trailing Done; lyrics + AirPlay arrive
@@ -1298,39 +1300,6 @@ private fun NothingPlaying() {
             fontSize = 13.sp,
             color = Color.White.copy(alpha = 0.6f),
             textAlign = TextAlign.Center,
-        )
-    }
-}
-
-/**
- * A soft ellipse of the artwork accent above the player's gradient —
- * the "light in the room" effect. Static per track (no per-tick
- * state). Port delta: a radial-gradient falloff instead of a blur
- * (RenderEffect needs API 31+; this is a minSdk 26 app) — the same
- * soft ellipse (1.1 × width, 0.9 × width, raised 0.18 × height), drawn
- * on every supported API.
- */
-@Composable
-private fun AmbientGlow(color: Color) {
-    androidx.compose.foundation.layout.BoxWithConstraints(
-        modifier = Modifier.fillMaxSize(),
-    ) {
-        val width = maxWidth
-        val height = maxHeight
-        Box(
-            modifier = Modifier
-                .width(width * 1.1f)
-                .height(width * 0.9f)
-                .offset(y = height * -0.18f)
-                .background(
-                    Brush.radialGradient(
-                        colors = listOf(
-                            color.copy(alpha = 0.20f),
-                            Color.Transparent,
-                        ),
-                    ),
-                )
-                .align(Alignment.TopCenter),
         )
     }
 }
