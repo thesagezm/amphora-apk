@@ -432,7 +432,13 @@ fun NowPlayingView(store: AmphoraStore, onDismiss: () -> Unit) {
                     // zero-length scrubber would only look broken. The
                     // LIVE badge takes its place (in PlayerControls).
                     if (!current.isRadio) {
-                        Scrubber(store)
+                        Scrubber(
+                            store = store,
+                            onOpenLyrics = {
+                                isShowingLyrics = true
+                                isShowingQueue = false
+                            },
+                        )
                     }
                     PlayerControls(
                         store = store,
@@ -785,7 +791,7 @@ private fun QualityChip(track: Track) {
 
 /** The scrubber + the elapsed/duration labels (monospaced digits). */
 @Composable
-private fun Scrubber(store: AmphoraStore) {
+private fun Scrubber(store: AmphoraStore, onOpenLyrics: () -> Unit) {
     val palette = ArtworkThemeController.colors
     val elapsed by store.player.elapsed.collectAsState()
     val duration by store.player.duration.collectAsState()
@@ -796,6 +802,10 @@ private fun Scrubber(store: AmphoraStore) {
             .padding(horizontal = 32.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        // BitChord's strip: the sung line rides above the scrubber
+        // while the lyrics panel is closed — tapping it opens the
+        // lyrics. Nothing renders while there are no lyrics.
+        CurrentLyricStrip(store = store, onOpenLyrics = onOpenLyrics)
         PlayerScrubber(
             elapsed = elapsed,
             duration = duration,

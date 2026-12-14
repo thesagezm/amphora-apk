@@ -15,7 +15,7 @@ before porting any view).
 ## Current Milestone
 
 **A9** — robustness & parity pass (session-expiry soak, offline states,
-accessibility, output switching, device demo checklist). **A9.1–A9.16
+accessibility, output switching, device demo checklist). **A9.1–A9.17
 landed (2026-12-14): the playback-command fix + the silence-proofing
 + the diagnostics playback line + the gate's regression test + the
 engine-recovery path + the playback-surface accessibility pass + the
@@ -47,14 +47,12 @@ or slowed (0.5×–2×, remembered across launches, pinned to 1× for a
 live stream), the lyrics can be nudged when a synced track runs early
 or late (the iOS offset sheet: ±5 s in 0.1 s steps, remembered across
 launches, riding the lyrics clock only — the audio is never touched),
-and the device demo checklist is the last piece, and it
-is the user's to run.
+the sung line rides above the scrubber on an interpolated clock (the
+iOS lyric strip + `LyricClock`), and the device demo checklist is the
+last piece, and it is the user's to run.
 
 ## Queue (pending, in order)
 
-- **A9.17b — current lyric strip (iOS `CurrentLyricStrip`)**: iOS shows
-  the current line as a strip above the scrubber; the Android port has
-  the full lyrics panel only.
 - **A7 verification (user)**: Radio tab → Discover → Popular loads;
   search finds stations; tap a station → audio starts, the row
   highlights, the mini-player shows the station tile; LIVE badge
@@ -169,6 +167,21 @@ is the user's to run.
   `Amphora/UI/*` for every view's design).
 
 ## Log
+
+- 2026-12-14 — **A9.17b landed — the sung line rides above the
+  scrubber (the iOS `CurrentLyricStrip`)**: BitChord's strip shows the
+  one line being sung while the lyrics panel is closed, so the reader
+  sees the words without leaving the player; the Android port had the
+  full panel only. Ported: the strip (the active line's text in the
+  secondary color, one line, in a fixed-height row so the scrubber
+  never shifts when a line ends), the tap (a light haptic, then the
+  lyrics panel opens and the queue panel closes — the iOS behaviour),
+  and the spoken label ("Current lyric line: …"). It rides the
+  interpolated clock from A9.17a, so the line changes when the line
+  changes, and it shows nothing while the lyrics are unavailable or
+  unsynchronised (iOS's rule). The strip lives inside the scrubber,
+  exactly where iOS puts it — so a live stream, which has no scrubber,
+  shows none either.
 
 - 2026-12-14 — **A9.17a landed — the interpolated lyrics clock (the
   iOS `LyricClock`)**: the player's position reading advances in
