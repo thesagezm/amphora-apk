@@ -90,6 +90,12 @@ data class Preferences(
      * before this key existed still decodes.
      */
     val playbackRate: Float? = null,
+    /**
+     * The lyrics timing offset in seconds (-5...5) — the user's nudge
+     * for a provider whose sync runs early or late. Optional on
+     * purpose: a missing key means no offset.
+     */
+    val lyricsOffset: Double? = null,
 )
 
 /** Reads and writes [Preferences] as JSON in app-private storage. */

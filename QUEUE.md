@@ -15,7 +15,7 @@ before porting any view).
 ## Current Milestone
 
 **A9** — robustness & parity pass (session-expiry soak, offline states,
-accessibility, output switching, device demo checklist). **A9.1–A9.15
+accessibility, output switching, device demo checklist). **A9.1–A9.16
 landed (2026-12-14): the playback-command fix + the silence-proofing
 + the diagnostics playback line + the gate's regression test + the
 engine-recovery path + the playback-surface accessibility pass + the
@@ -44,14 +44,14 @@ still open — the Last.fm settings block now matches iOS (the three
 switches, the three rule knobs, and the scrobble that goes out *during*
 the song when the position crosses the threshold), a song can be sped
 or slowed (0.5×–2×, remembered across launches, pinned to 1× for a
-live stream), and the device demo checklist is the last piece, and it
+live stream), the lyrics can be nudged when a synced track runs early
+or late (the iOS offset sheet: ±5 s in 0.1 s steps, remembered across
+launches, riding the lyrics clock only — the audio is never touched),
+and the device demo checklist is the last piece, and it
 is the user's to run.
 
 ## Queue (pending, in order)
 
-- **A9.16 — lyrics offset sheet (iOS `LyricsOffsetSheet`)**: iOS lets
-  the user nudge the lyrics timing when a synced track runs early or
-  late; the Android lyrics panel has no offset control.
 - **A9.17 — current lyric strip (iOS `CurrentLyricStrip`)**: iOS shows
   the current line as a strip; the Android port has the full lyrics
   panel only.
@@ -169,6 +169,25 @@ is the user's to run.
   `Amphora/UI/*` for every view's design).
 
 ## Log
+
+- 2026-12-14 — **A9.16 landed — the lyrics can be nudged when they
+  run early or late (the iOS `LyricsOffsetSheet`)**: a synced track's
+  provider can drift a beat ahead of or behind the audio, and no
+  lookup fixes that — iOS's answer is a timing sheet, and the Android
+  port had no offset control at all. Ported: the offset as a
+  persisted preference (`lyricsOffset`, optional so older preference
+  files still decode), the store's live offset + the `SetLyricsOffset`
+  intent (written once, on dismissal — the volume slider's pattern),
+  the restore on launch, and the lyrics clock itself: the active line
+  is picked at `elapsed + offset`, so the offset rides the lyrics
+  only and the audio is never touched (iOS's `LyricClock`). The
+  lyrics panel grows a clock disc in its toolbar row (accent-tinted
+  while an offset is applied) that opens the new sheet: the live
+  value big enough to read while singing, a ±5 s slider in 0.1 s
+  steps, the "−5 s / 0 / +5 s" scale, the explanation, and a "Reset
+  to 0". The Track Stats sheet grows a "Timing offset" row
+  ("+1.2 s") when an offset is in force. `:core` is 402 tests,
+  `:app` 15.
 
 - 2026-12-14 — **A9.15 landed — the Track Stats sheet (the iOS
   `TrackStatsSheet`)**: BitChord's "stats for nerds", adapted to what

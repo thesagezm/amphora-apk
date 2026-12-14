@@ -100,6 +100,9 @@ fun TrackStatsSheet(store: AmphoraStore, onDismiss: () -> Unit) {
         if (lyrics != null) {
             SectionHeader("Lyrics")
             StatsRow("Source", lyricsSource(lyrics))
+            if (store.lyricsOffset != 0.0) {
+                StatsRow("Timing offset", offsetLabel(store.lyricsOffset))
+            }
         }
     }
 }
@@ -172,3 +175,7 @@ private fun lyricsSource(lyrics: pandoracore.Lyrics): String = when {
     lyrics.instrumental -> "Instrumental"
     else -> "None found"
 }
+
+/** The timing offset as the stats sheet spells it: "+1.2 s". */
+private fun offsetLabel(value: Double): String =
+    String.format(java.util.Locale.US, "%+.1f s", value)

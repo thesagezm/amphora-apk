@@ -42,21 +42,27 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.MusicNote
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -71,18 +77,36 @@ import kotlinx.coroutines.delay
 import pandoracore.Lyrics
 
 @Composable
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 fun LyricsPanel(store: AmphoraStore) {
     val lyrics = store.lyrics
     val palette = ArtworkThemeController.colors
+    var isShowingOffset by remember { mutableStateOf(false) }
     when {
         lyrics != null && !lyrics.isEmpty -> {
             Column {
-                TranslationBar(store, palette.accent.asColor())
+                TranslationBar(
+                    store = store,
+                    accent = palette.accent.asColor(),
+                    onShowOffset = { isShowingOffset = true },
+                )
                 PanelContent(store, lyrics, palette.accent.asColor())
             }
         }
         store.isLoadingLyrics -> Loading()
         else -> Unavailable(store)
+    }
+    if (isShowingOffset) {
+        val theme = Theme.tokens()
+        androidx.compose.material3.ModalBottomSheet(
+            onDismissRequest = { isShowingOffset = false },
+            sheetState = androidx.compose.material3.rememberModalBottomSheetState(
+                skipPartiallyExpanded = true,
+            ),
+            containerColor = theme.background,
+        ) {
+            LyricsOffsetSheet(store = store, onDismiss = { isShowingOffset = false })
+        }
     }
 }
 
@@ -93,7 +117,11 @@ fun LyricsPanel(store: AmphoraStore) {
  * English, or failed (with a retry).
  */
 @Composable
-private fun TranslationBar(store: AmphoraStore, accent: Color) {
+private fun TranslationBar(
+    store: AmphoraStore,
+    accent: Color,
+    onShowOffset: () -> Unit,
+) {
     val theme = Theme.tokens()
     Row(
         modifier = Modifier
@@ -160,6 +188,28 @@ private fun TranslationBar(store: AmphoraStore, accent: Color) {
             }
         }
         Spacer(modifier = Modifier.weight(1f))
+        // The timing disc (iOS): accent while an offset is applied, so
+        // "why are the lyrics weird?" has a visible answer.
+        IconButton(
+            onClick = onShowOffset,
+            modifier = Modifier.semantics {
+                contentDescription = "Adjust lyrics timing"
+                if (store.lyricsOffset != 0.0) {
+                    stateDescription = "Offset ${store.lyricsOffset} seconds"
+                }
+            },
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Schedule,
+                contentDescription = null,
+                tint = if (store.lyricsOffset != 0.0) {
+                    accent
+                } else {
+                    secondaryColor(theme)
+                },
+                modifier = Modifier.size(18.dp),
+            )
+        }
         when (store.lyricsTranslationState) {
             is LyricsTranslationState.None ->
                 TranslateButton(store, label = "Translate", accent = accent)
@@ -253,12 +303,16 @@ private fun SyncedLyrics(store: AmphoraStore, lyrics: Lyrics, accent: Color) {
     val theme = Theme.tokens()
     val haptics = rememberHaptics()
     val elapsed by store.player.elapsed.collectAsState()
+    // The lyrics clock: the playback position plus the user's timing
+    // offset. The offset rides the lyrics only — the audio is never
+    // touched (iOS's `LyricClock`).
+    val clock = elapsed + store.lyricsOffset
     val listState = rememberLazyListState()
     // Computed here — reading `elapsed` at this level is what
     // re-renders the panel as playback advances (the iOS comment's
     // reason: inside the lazy builder it would be out of scope for the
     // onChange below).
-    val activeIndex = lyrics.activeLineIndex(at = elapsed)
+    val activeIndex = lyrics.activeLineIndex(at = clock)
 
     LaunchedEffect(activeIndex) {
         if (activeIndex != null) {
@@ -269,7 +323,7 @@ private fun SyncedLyrics(store: AmphoraStore, lyrics: Lyrics, accent: Color) {
         // Arriving mid-track: land on the current line. A short delay
         // lets the list lay out first.
         delay(150)
-        val index = lyrics.activeLineIndex(at = elapsed)
+        val index = lyrics.activeLineIndex(at = clock)
         if (index != null) {
             listState.scrollToItem(index)
         }

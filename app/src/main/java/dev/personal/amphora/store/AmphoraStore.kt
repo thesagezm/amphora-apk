@@ -442,6 +442,23 @@ class AmphoraStore {
         mutableStateOf(LyricsTranslationState.None)
         private set
 
+    /**
+     * The lyrics timing offset in seconds (-5...5) — the user's nudge
+     * for a provider whose sync runs early or late. It moves the
+     * *lyrics* clock only; the audio is never touched (iOS's rule).
+     */
+    var lyricsOffset: Double by mutableStateOf(0.0)
+        private set
+
+    /**
+     * Moves the lyrics clock live, without writing to disk — the
+     * slider's drag (iOS's `setLyricsOffsetLive`). The persisted copy
+     * is written once, when the drag ends.
+     */
+    fun setLyricsOffsetLive(value: Double) {
+        lyricsOffset = value.coerceIn(-5.0, 5.0)
+    }
+
     /** Per-`trackToken` lyrics cache — "not found" is cached too, so
      *  repeat listens never re-hit the service. Main-dispatcher only. */
     private val lyricsCache = mutableMapOf<String, Lyrics>()
@@ -504,6 +521,12 @@ class AmphoraStore {
                 updatePreferences {
                     it.copy(playbackRate = if (intent.rate == 1f) null else intent.rate)
                 }
+            }
+            is Intent.SetLyricsOffset -> {
+                // The lyrics timing offset is remembered too, and it is
+                // written once per gesture (the slider's drag-end).
+                setLyricsOffsetLive(intent.offset)
+                updatePreferences { it.copy(lyricsOffset = intent.offset) }
             }
             is Intent.RateCurrentTrack ->
                 launchIntent { rateCurrentTrack(intent.rating) }
@@ -609,6 +632,9 @@ class AmphoraStore {
         /** The playback speed (0.5...2) — the port of iOS's
          *  `setPlaybackRate`. */
         data class SetPlaybackRate(val rate: Float) : Intent()
+        /** The lyrics timing offset in seconds (-5...5) — the port of
+         *  iOS's `setLyricsOffset`. */
+        data class SetLyricsOffset(val offset: Double) : Intent()
         data class RateCurrentTrack(val rating: FeedbackRating) : Intent()
         data object RemoveCurrentRating : Intent()
         data class SetSleepTimer(val timer: SleepTimer) : Intent()
@@ -699,6 +725,9 @@ class AmphoraStore {
         // The playback speed survives a relaunch too. `null` (a file
         // written before the key existed) means normal speed.
         player.setPlaybackSpeed(preferences.playbackRate ?: 1f)
+        // The lyrics timing offset survives a relaunch too. `null` (a
+        // file written before the key existed) means no offset.
+        lyricsOffset = (preferences.lyricsOffset ?: 0.0).coerceIn(-5.0, 5.0)
         // A sleep timer survives a relaunch: restore it and resume the
         // countdown if its deadline is still ahead.
         val storedTimer = preferences.sleepTimer
