@@ -85,6 +85,15 @@ class PlaybackClient(private val context: Context) {
     private val _elapsed = MutableStateFlow(0.0)
     val elapsed: StateFlow<Double> = _elapsed
 
+    /**
+     * When the last position reading was taken, in milliseconds on the
+     * app's monotonic clock (the port of iOS's `elapsedSampledAt`).
+     * The lyrics clock interpolates between readings with this anchor;
+     * `0` means "never sampled", and the reading is then taken as-is.
+     */
+    private val _elapsedSampledAt = MutableStateFlow(0L)
+    val elapsedSampledAt: StateFlow<Long> = _elapsedSampledAt
+
     /** Track length in seconds (from Pandora's `trackLength`). */
     private val _duration = MutableStateFlow(0.0)
     val duration: StateFlow<Double> = _duration
@@ -247,7 +256,7 @@ class PlaybackClient(private val context: Context) {
                 val seconds = controller.currentPosition / 1000.0
                 val clamped = if (seconds.isFinite()) seconds.coerceAtLeast(0.0) else 0.0
                 if (_elapsed.value != clamped) {
-                    _elapsed.value = clamped
+                    publishElapsed(clamped)
                 }
             }
         }
@@ -391,7 +400,7 @@ class PlaybackClient(private val context: Context) {
         controller.prepare()
         controller.play()
         armStartupWatchdog()
-        _elapsed.value = 0.0
+        publishElapsed(0.0)
         _duration.value = track.duration.toDouble()
         // currentTrack / state / needMore arrive via the session's
         // transition and timeline events.
@@ -430,7 +439,7 @@ class PlaybackClient(private val context: Context) {
         controller.prepare()
         controller.play()
         armStartupWatchdog()
-        _elapsed.value = 0.0
+        publishElapsed(0.0)
         _duration.value = 0.0
         // currentTrack / state arrive via the session's transition
         // events (the `play` contract).
@@ -584,11 +593,22 @@ class PlaybackClient(private val context: Context) {
 
     // MARK: - Internals
 
+    /**
+     * Publishes a position reading and stamps when it was taken — the
+     * lyrics clock's anchor. Every position write goes through here,
+     * so a seek or a track change never leaves the clock
+     * extrapolating from a stale reading (iOS's rule).
+     */
+    private fun publishElapsed(seconds: Double) {
+        _elapsed.value = seconds
+        _elapsedSampledAt.value = System.nanoTime() / 1_000_000
+    }
+
     private fun seekInternal(controller: MediaController, targetSeconds: Double) {
         val target = targetSeconds.coerceIn(0.0, maxDurationSeconds(controller))
         val targetMs = (target * 1000).toLong()
         controller.seekTo(targetMs)
-        _elapsed.value = targetMs / 1000.0
+        publishElapsed(targetMs / 1000.0)
     }
 
     /** Track length in seconds; falls back to the player item's duration
@@ -666,7 +686,7 @@ class PlaybackClient(private val context: Context) {
      *  notifies the onTrackChanged observers, republishes the state. */
     private fun adoptCurrent(track: Track?) {
         _currentTrack.value = track
-        _elapsed.value = 0.0
+        publishElapsed(0.0)
         _duration.value = track?.duration?.toDouble() ?: 0.0
         // The rate belongs to the new track (iOS): a stored speed
         // resumes with the next song, and a live stream is pinned to 1×.

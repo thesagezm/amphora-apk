@@ -53,7 +53,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -302,28 +301,21 @@ private fun PlainLyrics(plain: String, translation: String?) {
 private fun SyncedLyrics(store: AmphoraStore, lyrics: Lyrics, accent: Color) {
     val theme = Theme.tokens()
     val haptics = rememberHaptics()
-    val elapsed by store.player.elapsed.collectAsState()
-    // The lyrics clock: the playback position plus the user's timing
-    // offset. The offset rides the lyrics only — the audio is never
-    // touched (iOS's `LyricClock`).
-    val clock = elapsed + store.lyricsOffset
+    // The lyrics clock: the interpolated playhead plus the user's
+    // timing offset. The offset rides the lyrics only — the audio is
+    // never touched (iOS's `LyricClock`).
+    val activeIndexState = rememberActiveLyricLine(store, lyrics)
+    val activeIndex by activeIndexState
     val listState = rememberLazyListState()
-    // Computed here — reading `elapsed` at this level is what
-    // re-renders the panel as playback advances (the iOS comment's
-    // reason: inside the lazy builder it would be out of scope for the
-    // onChange below).
-    val activeIndex = lyrics.activeLineIndex(at = clock)
 
     LaunchedEffect(activeIndex) {
-        if (activeIndex != null) {
-            listState.animateScrollToItem(activeIndex)
-        }
+        activeIndex?.let { listState.animateScrollToItem(it) }
     }
     LaunchedEffect(lyrics) {
         // Arriving mid-track: land on the current line. A short delay
         // lets the list lay out first.
         delay(150)
-        val index = lyrics.activeLineIndex(at = clock)
+        val index = activeIndexState.value
         if (index != null) {
             listState.scrollToItem(index)
         }

@@ -52,9 +52,9 @@ is the user's to run.
 
 ## Queue (pending, in order)
 
-- **A9.17 — current lyric strip (iOS `CurrentLyricStrip`)**: iOS shows
-  the current line as a strip; the Android port has the full lyrics
-  panel only.
+- **A9.17b — current lyric strip (iOS `CurrentLyricStrip`)**: iOS shows
+  the current line as a strip above the scrubber; the Android port has
+  the full lyrics panel only.
 - **A7 verification (user)**: Radio tab → Discover → Popular loads;
   search finds stations; tap a station → audio starts, the row
   highlights, the mini-player shows the station tile; LIVE badge
@@ -169,6 +169,25 @@ is the user's to run.
   `Amphora/UI/*` for every view's design).
 
 ## Log
+
+- 2026-12-14 — **A9.17a landed — the interpolated lyrics clock (the
+  iOS `LyricClock`)**: the player's position reading advances in
+  half-second steps (the periodic observer), so every lyrics surface
+  that read it directly changed its line half a second late — the iOS
+  app spreads each reading across the frames between them, so the
+  lyrics move continuously. Ported: the clock as a pure seam
+  (`LyricClock.elapsed`: the reading, the drift, the one-second clamp
+  for a stale reading, the offset), the player's sample stamp
+  (`elapsedSampledAt`, written by every position write — a seek or a
+  track change never leaves the clock extrapolating from a stale
+  reading), the Compose driver that interpolates on the frame clock
+  and publishes the *index* of the active line (a frame inside the
+  same line costs nothing downstream — the iOS comment's reason for
+  keeping the rows outside the clock), and the lyrics panel now rides
+  it instead of the raw reading. Port delta: the drift is measured on
+  a monotonic clock, where iOS compares two wall-clock dates; the
+  clamp bounds a jump either way. Six unit tests for the seam. `:core`
+  is 402 tests, `:app` 21.
 
 - 2026-12-14 — **A9.16 landed — the lyrics can be nudged when they
   run early or late (the iOS `LyricsOffsetSheet`)**: a synced track's
