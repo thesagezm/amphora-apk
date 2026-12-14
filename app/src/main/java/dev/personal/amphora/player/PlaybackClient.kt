@@ -54,7 +54,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -181,16 +180,16 @@ class PlaybackClient(private val context: Context) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     /**
-     * The gate every command waits on: it completes with the connected
-     * controller. Re-armed on every (re)connect, so a command issued
-     * while the engine is down waits for the next controller instead of
-     * hanging on a dead one.
+     * The gate every command waits on (the tested contract lives in
+     * [PlaybackGate]): it publishes the connected controller, re-arms
+     * itself when a connection attempt fails, and releases the waiters
+     * when the engine comes back.
      */
-    private var controllerDeferred =
-        kotlinx.coroutines.CompletableDeferred<MediaController>()
+    private val gate = PlaybackGate<MediaController>()
 
     /** The connected controller once the async connection lands. */
-    private var connected: MediaController? = null
+    private val connected: MediaController?
+        get() = gate.engine
 
     /** Every track handed to the player this session, by trackToken —
      *  the MediaItem only carries the token, so this resolves it back. */
@@ -250,13 +249,10 @@ class PlaybackClient(private val context: Context) {
             {
                 try {
                     val controller = future.get()
-                    connected = controller
-                    // The gate every command waits on: without completing
-                    // it, `withController` blocks forever and no command
-                    // ever reaches ExoPlayer (the "play does nothing"
-                    // bug). Complete it *before* the listener is added so
-                    // a command queued in the same frame cannot miss it.
-                    controllerDeferred.complete(controller)
+                    // Publishing the controller releases every waiting
+                    // command — this is the step the "play does
+                    // nothing" bug was missing.
+                    gate.connect(controller)
                     controller.addListener(playerListener)
                     connectionAttempts = 0
                     _isConnected.value = true
@@ -268,16 +264,15 @@ class PlaybackClient(private val context: Context) {
                         "media controller connect failed: $error",
                         AppLog.Category.playback,
                     )
-                    // Wake anyone waiting with the failure, then arm a
-                    // fresh gate for the next attempt — a command issued
-                    // during the retry must wait for the new controller.
-                    val failed = controllerDeferred
-                    controllerDeferred = kotlinx.coroutines.CompletableDeferred()
-                    failed.completeExceptionally(error)
                     if (++connectionAttempts <= 3) {
+                        // Wake anyone waiting with the failure and arm a
+                        // fresh gate for the next attempt — a command
+                        // issued during the retry must wait for the new
+                        // controller.
+                        gate.failAttempt(error)
                         connect()
                     } else {
-                        controllerDeferred.completeExceptionally(error)
+                        gate.failFinal(error)
                         fail("Couldn't start audio output.")
                     }
                 }
@@ -312,20 +307,11 @@ class PlaybackClient(private val context: Context) {
      * instead of hanging forever.
      */
     private suspend fun awaitController(): MediaController? {
-        while (currentCoroutineContext().isActive) {
-            val live = connected
-            if (live != null) return live
-            val deferred = controllerDeferred
-            try {
-                return deferred.await()
-            } catch (error: kotlinx.coroutines.CancellationException) {
-                throw error
-            } catch (error: Exception) {
-                AppLog.error("playback unavailable: $error", AppLog.Category.playback)
-                // A reconnect may already have armed a new gate — loop.
-            }
+        val controller = gate.await()
+        if (controller == null) {
+            AppLog.error("playback unavailable: engine gave up", AppLog.Category.playback)
         }
-        return null
+        return controller
     }
 
     // MARK: - Public API (the PlayerService surface)
@@ -784,13 +770,8 @@ class PlaybackClient(private val context: Context) {
         override fun onDisconnected(controller: MediaController) {
             AppLog.error("media controller disconnected", AppLog.Category.playback)
             if (connected !== controller) return
-            connected = null
             _isConnected.value = false
-            val failed = controllerDeferred
-            controllerDeferred = kotlinx.coroutines.CompletableDeferred()
-            failed.completeExceptionally(
-                IllegalStateException("media controller disconnected"),
-            )
+            gate.disconnect(IllegalStateException("media controller disconnected"))
             connectionAttempts = 0
             connect()
         }

@@ -80,6 +80,12 @@ dependencies {
     implementation(libs.coil.network.okhttp)
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.session)
+
+    // Unit tests for the app's pure logic (the playback gate). Both
+    // artifacts are already used by :core — the app module just gains
+    // its own test classpath; no runtime dependency is added.
+    testImplementation(libs.junit)
+    testImplementation(libs.kotlinx.coroutines.test)
 }
 
 // The M3 Expressive BOM (2026.09.00) resolves Compose 1.12.x, which

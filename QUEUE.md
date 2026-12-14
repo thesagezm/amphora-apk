@@ -15,15 +15,17 @@ before porting any view).
 ## Current Milestone
 
 **A9** — robustness & parity pass (session-expiry soak, offline states,
-accessibility, output switching, device demo checklist). **A9.1–A9.2
-landed (2026-12-14): the playback-command fix + the silence-proofing**
-— the MediaController's connection gate was never completed, so every
+accessibility, output switching, device demo checklist). **A9.1–A9.4
+landed (2026-12-14): the playback-command fix + the silence-proofing
++ the diagnostics playback line + the gate's regression test** — the
+MediaController's connection gate was never completed, so every
 play/pause/enqueue command waited forever and no audio ever reached
 ExoPlayer (reported by the user: both radio and Pandora stations
-fetched fine, but tapping play did nothing); a startup watchdog and
-a command-error guard now turn any future silent no-start into a
-visible, retryable error. A8 remains code-complete; the A9 surface is
-still open.
+fetched fine, but tapping play did nothing); a startup watchdog and a
+command-error guard now turn any future silent no-start into a
+visible, retryable error, the Diagnostics screen reports the engine's
+state on-device, and the gate's contract is covered by unit tests.
+A8 remains code-complete; the A9 surface is still open.
 
 ## Queue (pending, in order)
 
@@ -141,6 +143,32 @@ still open.
   `Amphora/UI/*` for every view's design).
 
 ## Log
+
+- 2026-12-14 — **A9.4 landed — the playback gate extracted + a
+  regression test for it**: the connection gate — the seam the A9.1
+  defect lived in — is now `player/PlaybackGate.kt`, a pure Kotlin
+  class (no Android imports) with an explicit contract: `connect`
+  publishes the engine and releases every waiter; `failAttempt` fails
+  the current gate and arms a fresh one so a waiter resumes when the
+  next attempt succeeds; `failFinal` ends the wait for good instead of
+  spinning on a dead gate; `disconnect` drops the engine and re-arms.
+  `PlaybackClient` now delegates to it (same behaviour, one owner).
+  `app/src/test/.../PlaybackGateTest.kt` locks the contract down with
+  six cases — the exact A9.1 shape (a command waiting while the engine
+  is down must be released by the connection that follows it), the
+  failed-attempt re-arm, the terminal failure, the disconnect re-arm
+  and the "commands issued before the connection are not lost" case.
+  The test caught a real flaw while it was being written: after a
+  terminal failure a waiter could land on the freshly-armed gate and
+  wait forever — fixed (`await` checks the terminal flag before
+  waiting). The app module gains a test classpath: `junit` +
+  `kotlinx-coroutines-test`, the two artifacts `:core` already uses —
+  no new library or version enters the project, and no runtime
+  dependency is added to the app. **CI does not run `:app` tests yet**:
+  `.github/workflows/android-build.yml` is user-owned and was not
+  touched; adding `:app:testDebugUnitTest` to it awaits the user's
+  word (asked, unanswered — left byte-identical). Local gate green:
+  `:core:test` + `:app:testDebugUnitTest` (6/6) + `:app:assembleDebug`.
 
 - 2026-12-14 — **A9.3 landed — the diagnostics playback line**:
   `PlaybackClient` exposes `isConnected` (a StateFlow, true while the
