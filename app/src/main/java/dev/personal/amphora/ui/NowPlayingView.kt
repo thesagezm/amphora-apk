@@ -54,6 +54,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -99,6 +100,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -809,29 +811,38 @@ private fun RadioIdentifyStatus(
             dev.personal.amphora.store.RadioIdentification.identifying -> {
                 // Tappable: a fresh probe connection often carries the
                 // current title within the first metadata interval.
-                Row(
+                // The 48 dp box around the pill is the touch target
+                // (AGENTS.md's accessibility floor); the pill itself
+                // keeps its iOS size.
+                Box(
                     modifier = Modifier
-                        .background(theme.playerSurface, RoundedCornerShape(50))
+                        .heightIn(min = 48.dp)
                         .clickable {
                             haptics.light()
                             store.send(AmphoraStore.Intent.IdentifyRadioSong)
                         }
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
                         .semantics { contentDescription = "Identify the current song" },
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                    contentAlignment = Alignment.CenterStart,
                 ) {
-                    CircularProgressIndicator(
-                        color = Color.White.copy(alpha = 0.55f),
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(12.dp),
-                    )
-                    Text(
-                        text = "Identify",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = theme.accent,
-                    )
+                    Row(
+                        modifier = Modifier
+                            .background(theme.playerSurface, RoundedCornerShape(50))
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CircularProgressIndicator(
+                            color = Color.White.copy(alpha = 0.55f),
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(12.dp),
+                        )
+                        Text(
+                            text = "Identify",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = theme.accent,
+                        )
+                    }
                 }
             }
             dev.personal.amphora.store.RadioIdentification.stationAnnouncesNothing -> {
@@ -1007,7 +1018,12 @@ private fun VolumeControl(
             ),
             modifier = Modifier
                 .weight(1f)
-                .semantics { contentDescription = "Volume" },
+                .semantics {
+                    contentDescription = "Volume"
+                    // TalkBack announces the level as a percentage so
+                    // the slider is usable without seeing the thumb.
+                    stateDescription = "${((draftVolume ?: volume) * 100).toInt()} percent"
+                },
         )
         Icon(
             imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
@@ -1036,8 +1052,15 @@ private fun UpNext(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                // 48 dp touch target (AGENTS.md's accessibility floor).
+                // The header keeps its single-line look — the text just
+                // sits centred in the taller row.
+                .heightIn(min = 48.dp)
                 .clickable(onClick = onToggle)
-                .padding(vertical = 6.dp),
+                .semantics {
+                    contentDescription = "Up Next"
+                    stateDescription = if (isExpanded) "Expanded" else "Collapsed"
+                },
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

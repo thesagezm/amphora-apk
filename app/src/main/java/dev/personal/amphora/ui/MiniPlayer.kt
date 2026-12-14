@@ -272,7 +272,10 @@ private fun MiniTransportButton(
 
     Box(
         modifier = Modifier
-            .size(44.dp)
+            // 48 dp touch target (AGENTS.md's accessibility floor); the
+            // visible accent circle stays 34 dp, so the iOS look is
+            // untouched.
+            .size(48.dp)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
