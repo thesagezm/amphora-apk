@@ -370,7 +370,7 @@ private fun ErrorState(store: AmphoraStore) {
         )
         Spacer(modifier = Modifier.height(10.dp))
         Text(
-            text = "Couldn't load stations",
+            text = if (store.isOffline) "You're offline" else "Couldn't load stations",
             fontSize = 20.sp,
             fontWeight = FontWeight.Bold,
             color = labelColor(theme),
@@ -378,7 +378,11 @@ private fun ErrorState(store: AmphoraStore) {
         )
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-            text = store.lastErrorMessage.orEmpty(),
+            text = if (store.isOffline) {
+                "Reconnect and try again."
+            } else {
+                store.lastErrorMessage.orEmpty()
+            },
             fontSize = 13.sp,
             color = secondaryColor(theme),
             textAlign = TextAlign.Center,
@@ -764,13 +768,17 @@ private fun ErrorBanner(store: AmphoraStore, modifier: Modifier = Modifier) {
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Icon(
-            imageVector = Icons.Rounded.Warning,
+            imageVector = if (store.isOffline) Icons.Rounded.WifiOff else Icons.Rounded.Warning,
             contentDescription = null,
             tint = Color(0xFFFFD60A),
             modifier = Modifier.size(16.dp),
         )
         Text(
-            text = store.lastErrorMessage.orEmpty(),
+            text = if (store.isOffline) {
+                "No connection — the list may be out of date."
+            } else {
+                store.lastErrorMessage.orEmpty()
+            },
             fontSize = 13.sp,
             color = labelColor(theme),
             modifier = Modifier.weight(1f),

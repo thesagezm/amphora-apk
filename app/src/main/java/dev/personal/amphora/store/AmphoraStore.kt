@@ -35,6 +35,7 @@ import dev.personal.amphora.player.PlaybackState
 import dev.personal.amphora.player.RadioMetadataProbe
 import dev.personal.amphora.player.Scrobbler
 import dev.personal.amphora.support.AppLog
+import dev.personal.amphora.support.NetworkMonitor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -155,6 +156,12 @@ class AmphoraStore {
      *  same servers. */
     private val radioClient = RadioBrowserClient(transport = OkHttpRadioBrowserTransport())
 
+    /** The app's knowledge of the network path (the port of iOS's
+     *  `NetworkMonitor`). The app knows it is offline *before* a
+     *  request fails — a failed request is only a guess about why it
+     *  failed, a dropped path is a fact. */
+    private val networkMonitor = NetworkMonitor(AmphoraContextProvider.context)
+
     /** The Radio tab's discovery state (search / popular / countries /
      *  tags — the port of the iOS `radio: RadioController`). */
     val radio = RadioController(client = radioClient)
@@ -211,6 +218,15 @@ class AmphoraStore {
      *  switch, not a per-track flag, so Home shows one account-level
      *  badge. */
     var isExplicitContentFilterEnabled: Boolean by mutableStateOf(false)
+        private set
+
+    /**
+     * Whether the device currently has no usable network path (the port
+     * of iOS's `AppStore.isOffline`). The app knows this from the path
+     * monitor, not from a failed request: a dropped path is a fact, a
+     * failed request is only a guess about why it failed.
+     */
+    var isOffline: Boolean by mutableStateOf(false)
         private set
 
     /** The hero of the Home tab: the last-played station, if it still
@@ -721,6 +737,37 @@ class AmphoraStore {
                     (state == PlaybackState.playing || state == PlaybackState.buffering)
             }
         }
+        // The network path: the app knows it is offline before a request
+        // fails, and recovers when the path comes back (the port of
+        // iOS's `networkMonitor.onChange`).
+        networkMonitor.start()
+        intentScope.launch {
+            // The flow's first value is the path's state *now* — not a
+            // change, so it must not trigger a recovery (the app has
+            // not lost anything yet). Only a real down→up transition
+            // recovers.
+            var wasConnected = networkMonitor.isConnected.value
+            isOffline = !wasConnected
+            networkMonitor.isConnected.collect { connected ->
+                if (connected == wasConnected) return@collect
+                wasConnected = connected
+                isOffline = !connected
+                if (connected) {
+                    recoverFromOffline()
+                }
+            }
+        }
+    }
+
+    /**
+     * The network path came back. If the user was left without a
+     * station list (the offline error state), load it once — one
+     * attempt per recovery, never a retry loop.
+     */
+    private fun recoverFromOffline() {
+        if (stations.isEmpty() || isLoadingStations) return
+        AppLog.info("network path restored — reloading the station list")
+        launchIntent { refreshStations() }
     }
 
     private fun restoreSession() {

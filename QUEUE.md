@@ -15,20 +15,22 @@ before porting any view).
 ## Current Milestone
 
 **A9** — robustness & parity pass (session-expiry soak, offline states,
-accessibility, output switching, device demo checklist). **A9.1–A9.6
+accessibility, output switching, device demo checklist). **A9.1–A9.7
 landed (2026-12-14): the playback-command fix + the silence-proofing
 + the diagnostics playback line + the gate's regression test + the
-engine-recovery path + the playback-surface accessibility pass** — the
-MediaController's connection gate was never completed, so every
-play/pause/enqueue command waited forever and no audio ever reached
-ExoPlayer (reported by the user: both radio and Pandora stations
-fetched fine, but tapping play did nothing); a startup watchdog and a
-command-error guard now turn any future silent no-start into a
-visible, retryable error, the Diagnostics screen reports the engine's
-state on-device, the gate's contract is covered by unit tests, a
-command re-arms a dead engine instead of staying mute, and the
-player surfaces now meet the 48 dp touch-target floor with spoken
-labels and states. A8 remains code-complete; the A9 surface is still
+engine-recovery path + the playback-surface accessibility pass + the
+offline-state path** — the MediaController's connection gate was never
+completed, so every play/pause/enqueue command waited forever and no
+audio ever reached ExoPlayer (reported by the user: both radio and
+Pandora stations fetched fine, but tapping play did nothing); a startup
+watchdog and a command-error guard now turn any future silent no-start
+into a visible, retryable error, the Diagnostics screen reports the
+engine's state on-device, the gate's contract is covered by unit tests,
+a command re-arms a dead engine instead of staying mute, the player
+surfaces meet the 48 dp touch-target floor with spoken labels and
+states, and the app now knows its network path (iOS's `isOffline`
+parity: the offline copy, the wifi glyph and the one-shot reload when
+the path returns). A8 remains code-complete; the A9 surface is still
 open.
 
 ## Queue (pending, in order)
@@ -147,6 +149,25 @@ open.
   `Amphora/UI/*` for every view's design).
 
 ## Log
+
+- 2026-12-14 — **A9.7 landed — the app knows it is offline from the
+  path, not from a failed request**: the iOS app watches the network
+  path (`NWPathMonitor`), so it knows it is offline *before* a request
+  fails and can recover the moment the path comes back; the Android
+  port had no equivalent — a network failure only showed up as
+  whatever error text the request happened to produce. Now
+  `support/NetworkMonitor.kt` is the port of iOS's `NetworkMonitor`
+  (`ConnectivityManager.registerDefaultNetworkCallback`, the app
+  module owns it — `:core` stays portable), the store exposes
+  `isOffline`, and the Home screen swaps its copy the way iOS does:
+  "You're offline" / "Reconnect and try again." in the empty state and
+  "No connection — the list may be out of date." with a wifi glyph in
+  the banner. When the path comes back and the station list is empty,
+  the store reloads it once — one attempt per recovery, never a retry
+  loop (iOS's `recoverFromOffline`). The path's *initial* state is
+  read as-is and deliberately does not count as a recovery. Local
+  gate green: `:core:test` + `:app:testDebugUnitTest` (7/7) +
+  `:app:assembleDebug`.
 
 - 2026-12-14 — **A9.6 landed — the playback surfaces meet the
   accessibility floor**: AGENTS.md's design requirements ask for 48 dp+
