@@ -358,6 +358,10 @@ fun NowPlayingView(store: AmphoraStore, onDismiss: () -> Unit) {
                 ) {
                     Artwork(store, current)
                     TrackHeader(store, current)
+                    // "Car Audio" — where the audio is actually going,
+                    // whenever that is not the phone's own speaker (the
+                    // iOS route indicator).
+                    RouteIndicator(store)
                     // A live stream has no timeline — a dead
                     // zero-length scrubber would only look broken. The
                     // LIVE badge takes its place (in PlayerControls).
@@ -1122,6 +1126,40 @@ private fun UpNext(
                 }
             }
         }
+    }
+}
+
+/**
+ * "Car Audio" — where the audio is actually going, whenever that is not
+ * the phone's own speaker (the iOS `routeIndicator`). Shows the user
+ * that the handover to the external output really happened instead of
+ * leaving the music silent on the device.
+ */
+@Composable
+private fun RouteIndicator(store: AmphoraStore) {
+    val route by store.player.outputRouteName.collectAsState()
+    val name = route ?: return
+    val theme = Theme.tokens()
+    Row(
+        modifier = Modifier
+            .background(theme.playerSurface, RoundedCornerShape(50))
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .semantics { contentDescription = "Playing on $name" },
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
+            contentDescription = null,
+            tint = theme.accentText,
+            modifier = Modifier.size(14.dp),
+        )
+        Text(
+            text = name,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = theme.accentText,
+        )
     }
 }
 

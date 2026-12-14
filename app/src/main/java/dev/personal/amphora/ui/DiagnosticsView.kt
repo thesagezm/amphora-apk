@@ -83,6 +83,7 @@ fun DiagnosticsView(store: AmphoraStore) {
     val playbackState by store.player.state.collectAsState()
     val currentTrack by store.player.currentTrack.collectAsState()
     val playbackError by store.player.errorMessage.collectAsState()
+    val outputRoute by store.player.outputRouteName.collectAsState()
 
     // `.task { refresh() }` — flush the file mirror to disk and re-read
     // everything, including the previous session's crash report.
@@ -100,7 +101,7 @@ fun DiagnosticsView(store: AmphoraStore) {
         error = playbackError,
     )
     val reportText = buildString {
-        append(deviceSummary(context, playbackSummary))
+        append(deviceSummary(context, playbackSummary, routeSummary(outputRoute)))
         append("\n\n")
         crashText?.let {
             append("--- last crash ---\n$it\n\n")
@@ -196,7 +197,7 @@ fun DiagnosticsView(store: AmphoraStore) {
                 }
                 DiagnosticsSection("Device") {
                     Text(
-                        text = deviceSummary(context, playbackSummary),
+                        text = deviceSummary(context, playbackSummary, routeSummary(outputRoute)),
                         fontSize = 11.sp,
                         fontFamily = FontFamily.Monospace,
                         color = secondaryColor(theme),
@@ -246,9 +247,13 @@ private fun DiagnosticsSection(
 }
 
 /** The device summary (iOS `deviceSummary`, the `utsname` + bundle
- *  info port) plus the playback line — the Android counterpart of
- *  iOS's `route:` line. */
-private fun deviceSummary(context: android.content.Context, playback: String): String {
+ *  info port) plus the playback line and the route line — the port of
+ *  iOS's `route:` line, which names the output the audio is going to. */
+private fun deviceSummary(
+    context: android.content.Context,
+    playback: String,
+    route: String,
+): String {
     val version = try {
         val info = context.packageManager.getPackageInfo(context.packageName, 0)
         "${info.versionName ?: "?"} (${info.versionCode})"
@@ -260,7 +265,19 @@ private fun deviceSummary(context: android.content.Context, playback: String): S
         append("\nos: Android ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})")
         append("\napp: $version")
         append("\nplayback: $playback")
+        append("\nroute: $route")
     }
+}
+
+/**
+ * Where the audio is going right now (iOS `audioRouteSummary`): the
+ * device's own speaker, or the external output's name. iOS can tell
+ * AirPlay apart from every other external route; Android has no
+ * AirPlay, so an external route is simply "external".
+ */
+private fun routeSummary(route: String?): String {
+    val name = route ?: return "device speaker"
+    return "$name (external)"
 }
 
 /**

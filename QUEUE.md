@@ -15,12 +15,12 @@ before porting any view).
 ## Current Milestone
 
 **A9** — robustness & parity pass (session-expiry soak, offline states,
-accessibility, output switching, device demo checklist). **A9.1–A9.8
+accessibility, output switching, device demo checklist). **A9.1–A9.9
 landed (2026-12-14): the playback-command fix + the silence-proofing
 + the diagnostics playback line + the gate's regression test + the
 engine-recovery path + the playback-surface accessibility pass + the
-offline-state path + the session-expiry soak** — the MediaController's
-connection gate was never
+offline-state path + the session-expiry soak + the output-route
+awareness** — the MediaController's connection gate was never
 completed, so every play/pause/enqueue command waited forever and no
 audio ever reached ExoPlayer (reported by the user: both radio and
 Pandora stations fetched fine, but tapping play did nothing); a startup
@@ -31,11 +31,14 @@ a command re-arms a dead engine instead of staying mute, the player
 surfaces meet the 48 dp touch-target floor with spoken labels and
 states, the app now knows its network path (iOS's `isOffline`
 parity: the offline copy, the wifi glyph and the one-shot reload when
-the path returns), and the session manager now behaves like iOS's
+the path returns), the session manager now behaves like iOS's
 actor on expiry: one re-login per burst (never one per request), a
 failed re-login that keeps the stale session retryable, and a sign-out
-that cancels the login still running. A8 remains code-complete; the A9
-surface is still open.
+that cancels the login still running, and the app knows where the
+audio is going (the iOS output route: the mini-player's caption, the
+full player's route capsule, the diagnostics `route:` line). A8
+remains code-complete; the A9 surface is still open — the device demo
+checklist is the last piece, and it is the user's to run.
 
 ## Queue (pending, in order)
 
@@ -153,6 +156,36 @@ surface is still open.
   `Amphora/UI/*` for every view's design).
 
 ## Log
+
+- 2026-12-14 — **A9.9 landed — the app knows where the audio is going
+  (the iOS output route)**: iOS's `PlayerService` publishes the live
+  output route (`outputRouteName`), and three surfaces use it — the
+  mini-player captions the route instead of the artist when the audio
+  is not on the phone's speaker, the full player shows a route capsule
+  ("Car Audio"), and the diagnostics report names the route in its
+  `route:` line. The Android port had none of it: the mini-player
+  always captioned the artist and the report never said where the sound
+  went, which is exactly the question a user asks when the music is
+  silent on the phone but playing somewhere else. Now:
+  `player/AudioRouteMonitor.kt` watches the system's output devices
+  (`AudioManager.registerAudioDeviceCallback`, seeded with the
+  connected outputs) and publishes the external route's name;
+  `PlaybackClient` exposes it as `outputRouteName` (the iOS property's
+  name); the mini-player's second line follows the iOS rule (route name
+  + a speaker glyph, in the accent color; the artist otherwise); the
+  full player grows the route capsule between the header and the
+  scrubber (the iOS stack order) with the "Playing on <name>" label;
+  the diagnostics report gains the `route:` line ("device speaker" or
+  "<name> (external)"). Port delta, documented in the file header:
+  Android does not publish the *active* output device — the public API
+  lists the connected outputs and the system owns the choice — so the
+  monitor reports the most recently connected external output, which
+  is the device the system routes to by default; and there is no
+  AirPlay on Android, so iOS's `isAirPlayActive` has no counterpart
+  (an external route is simply "external"). The output *picker* itself
+  stays out of scope (AGENTS.md deprioritizes it; the system picker
+  owns it). Local gate green: `:core:test` 378/378 +
+  `:app:testDebugUnitTest` 7/7 + `:app:assembleDebug`.
 
 - 2026-12-14 — **A9.8 landed — the session-expiry soak (one re-login
   per burst, a failed one that stays retryable, a sign-out that

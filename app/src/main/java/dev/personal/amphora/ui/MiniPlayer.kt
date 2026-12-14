@@ -10,9 +10,11 @@
 //  the card itself only reports taps through `onOpen`.
 //
 //  Port deltas (documented per AGENTS.md):
-//  - The AirPlay route picker + the "playing on <device>" caption are
-//    out of scope (AGENTS.md deprioritizes the output picker; system
-//    output switching first). The caption is always the artist.
+//  - The AirPlay route picker is out of scope (AGENTS.md deprioritizes
+//    the output picker; system output switching first). The route
+//    *awareness* is ported: when the audio is going to an external
+//    output, the card's second line names it (the iOS caption rule)
+//    with the speaker glyph beside it.
 //  - SF Symbols map to Material glyphs (speaker = the radio tile's
 //    fallback stays in RadioStationArtwork).
 //
@@ -36,6 +38,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -66,6 +70,10 @@ fun MiniPlayer(store: AmphoraStore, onOpen: () -> Unit) {
     val isPlaying by store.player.state.collectAsState()
     val elapsed by store.player.elapsed.collectAsState()
     val duration by store.player.duration.collectAsState()
+    // Where the audio is going (iOS `outputRouteName`): the card's
+    // second line names the external output while the audio is routed
+    // away from the phone's own speaker.
+    val route by store.player.outputRouteName.collectAsState()
 
     val current = track
     val playing = isPlaying == dev.personal.amphora.player.PlaybackState.playing ||
@@ -134,12 +142,29 @@ fun MiniPlayer(store: AmphoraStore, onOpen: () -> Unit) {
                             color = labelColor(theme),
                             maxLines = 1,
                         )
-                        Text(
-                            text = current?.artist.orEmpty(),
-                            fontSize = 11.sp,
-                            color = secondaryColor(theme),
-                            maxLines = 1,
-                        )
+                        // The second line: the artist normally, the name
+                        // of the device the music is playing on while the
+                        // audio is routed somewhere else (iOS's caption
+                        // rule — the route wins over the artist).
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp),
+                        ) {
+                            if (route != null) {
+                                Icon(
+                                    imageVector = Icons.Rounded.VolumeUp,
+                                    contentDescription = null,
+                                    tint = theme.accentText,
+                                    modifier = Modifier.size(11.dp),
+                                )
+                            }
+                            Text(
+                                text = route ?: current?.artist.orEmpty(),
+                                fontSize = 11.sp,
+                                color = if (route != null) theme.accentText else secondaryColor(theme),
+                                maxLines = 1,
+                            )
+                        }
                     }
                 }
                 MiniTransportButton(

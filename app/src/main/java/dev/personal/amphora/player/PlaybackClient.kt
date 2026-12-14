@@ -116,6 +116,19 @@ class PlaybackClient(private val context: Context) {
     private val _isConnected = MutableStateFlow(false)
     val isConnected: StateFlow<Boolean> = _isConnected
 
+    /**
+     * Where the audio is going right now: the external output's name,
+     * or `null` while it is going to the phone's own speaker (the port
+     * of iOS's `PlayerService.outputRouteName`). The route is what the
+     * mini-player captions and what the diagnostics report names — the
+     * user asks "where did the sound go?" often enough to be worth
+     * answering without a support ticket.
+     */
+    private val routeMonitor = AudioRouteMonitor(context)
+
+    /** The external route's name, or `null` for the device speaker. */
+    val outputRouteName: StateFlow<String?> = routeMonitor.routeName
+
     val isPlaying: Boolean
         get() = _state.value == PlaybackState.playing || _state.value == PlaybackState.buffering
 
@@ -219,6 +232,10 @@ class PlaybackClient(private val context: Context) {
 
     init {
         connect()
+        // The output route (iOS's `refreshOutputRoute`): the app knows
+        // where the audio is going, so the mini-player can caption it
+        // and the diagnostics report can name it.
+        routeMonitor.start()
         // The 0.5 s time observer (iOS addPeriodicTimeObserver): updates
         // `elapsed` while audio runs; emits only on change, so a paused
         // player costs nothing.
