@@ -197,6 +197,9 @@ class PlaybackClient(private val context: Context) {
 
     private var connectionAttempts = 0
 
+    /** True while a connection attempt (and its retries) is running. */
+    private var connectInFlight = false
+
     /**
      * The watchdog against a **silent** no-start. When a play command
      * goes out and the engine has not reached a ready state shortly
@@ -238,6 +241,7 @@ class PlaybackClient(private val context: Context) {
      * error surfaces through [fail] — never a crash (AGENTS.md).
      */
     private fun connect() {
+        connectInFlight = true
         val token = SessionToken(
             context,
             ComponentName(context, PlaybackService::class.java),
@@ -255,6 +259,7 @@ class PlaybackClient(private val context: Context) {
                     gate.connect(controller)
                     controller.addListener(playerListener)
                     connectionAttempts = 0
+                    connectInFlight = false
                     _isConnected.value = true
                     AppLog.info("media controller connected", AppLog.Category.playback)
                     publishState()
@@ -272,6 +277,7 @@ class PlaybackClient(private val context: Context) {
                         gate.failAttempt(error)
                         connect()
                     } else {
+                        connectInFlight = false
                         gate.failFinal(error)
                         fail("Couldn't start audio output.")
                     }
@@ -284,6 +290,12 @@ class PlaybackClient(private val context: Context) {
     /** Runs a command once the controller is connected, in issue order. */
     private fun withController(block: (MediaController) -> Unit) {
         scope.launch {
+            // A command is also the user's request for an engine: if the
+            // engine is not connected (the first attempt gave up, or the
+            // service was killed), start a fresh attempt and let the
+            // command wait for it. Without this the command would be
+            // dropped in silence — the shape of the defect A9.1 fixed.
+            ensureConnecting()
             val controller = awaitController() ?: return@launch
             try {
                 block(controller)
@@ -299,6 +311,21 @@ class PlaybackClient(private val context: Context) {
                 fail("Playback failed. Tap play to try again.")
             }
         }
+    }
+
+    /**
+     * Makes sure a connection attempt is running before a command is
+     * issued: when the engine is gone, a fresh attempt starts and the
+     * gate is re-armed, so the command waits for the new engine instead
+     * of being dropped.
+     */
+    private fun ensureConnecting() {
+        if (connected != null || connectInFlight) return
+        connectInFlight = true
+        connectionAttempts = 0
+        gate.rearm()
+        AppLog.info("reconnecting to the playback engine", AppLog.Category.playback)
+        connect()
     }
 
     /**

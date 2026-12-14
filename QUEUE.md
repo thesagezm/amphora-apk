@@ -144,6 +144,19 @@ A8 remains code-complete; the A9 surface is still open.
 
 ## Log
 
+- 2026-12-14 — **A9.5 landed — the engine can come back**: a gap found
+  in A9.1's own fix — after a *terminal* connection failure ("Couldn't
+  start audio output.") the gate stopped for good, so no later tap
+  could ever reach the engine: the app would stay mute for the rest of
+  the session. Now a command is also a request for an engine:
+  `withController` calls `ensureConnecting()` first, which re-arms the
+  gate and starts a fresh connection attempt when the engine is gone
+  (and does nothing when one is already running). The command then
+  waits for the new engine instead of being dropped in silence — the
+  same failure shape A9.1 was about. `PlaybackGate.rearm()` is the
+  new seam, covered by a seventh test. Local gate green: `:core:test`
+  + `:app:testDebugUnitTest` (7/7) + `:app:assembleDebug`.
+
 - 2026-12-14 — **A9.4 landed — the playback gate extracted + a
   regression test for it**: the connection gate — the seam the A9.1
   defect lived in — is now `player/PlaybackGate.kt`, a pure Kotlin

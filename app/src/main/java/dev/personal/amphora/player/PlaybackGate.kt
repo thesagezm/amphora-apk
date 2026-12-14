@@ -86,7 +86,18 @@ class PlaybackGate<T> {
     }
 
     /**
-     * The engine went away: drop it and re-arm the gate, exactly like a
+     * Arms a fresh gate after a terminal failure: the engine gets
+     * another chance, and the waiters pick the new gate up instead of
+     * stopping for good.
+     */
+    @Synchronized
+    fun rearm() {
+        terminal = false
+        deferred = CompletableDeferred()
+    }
+
+    /**
+     * The engine went away: drop it and re-arms the gate, exactly like a
      * failed attempt — the next connection releases the waiters.
      */
     @Synchronized

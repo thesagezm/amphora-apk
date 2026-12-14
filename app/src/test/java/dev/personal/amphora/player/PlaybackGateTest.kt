@@ -96,6 +96,23 @@ class PlaybackGateTest {
         assertEquals("second", waiter.await())
     }
 
+    /**
+     * After a terminal failure the engine gets another chance: the gate
+     * is re-armed and the next connection releases the waiters.
+     */
+    @Test
+    fun `a re-armed gate accepts a new connection after a terminal failure`() = runTest {
+        val gate = PlaybackGate<String>()
+        gate.failFinal(IllegalStateException("no engine"))
+
+        gate.rearm()
+
+        val waiter = async { gate.await() }
+        gate.connect("engine")
+
+        assertEquals("engine", waiter.await())
+    }
+
     /** Commands issued while the engine is down wait for it instead of
      *  being dropped. */
     @Test
