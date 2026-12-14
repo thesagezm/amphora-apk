@@ -15,7 +15,7 @@ before porting any view).
 ## Current Milestone
 
 **A9** — robustness & parity pass (session-expiry soak, offline states,
-accessibility, output switching, device demo checklist). **A9.1–A9.9
+accessibility, output switching, device demo checklist). **A9.1–A9.10
 landed (2026-12-14): the playback-command fix + the silence-proofing
 + the diagnostics playback line + the gate's regression test + the
 engine-recovery path + the playback-surface accessibility pass + the
@@ -36,9 +36,12 @@ actor on expiry: one re-login per burst (never one per request), a
 failed re-login that keeps the stale session retryable, and a sign-out
 that cancels the login still running, and the app knows where the
 audio is going (the iOS output route: the mini-player's caption, the
-full player's route capsule, the diagnostics `route:` line). A8
-remains code-complete; the A9 surface is still open — the device demo
-checklist is the last piece, and it is the user's to run.
+full player's route capsule, the diagnostics `route:` line), plus the
+core-suite coverage survey against the iOS tests (A9.10: the endpoint
+constants and the legacy client's request shape are now covered by
+the port's own tests). A8 remains code-complete; the A9 surface is
+still open — the device demo checklist is the last piece, and it is the
+user's to run.
 
 ## Queue (pending, in order)
 
@@ -156,6 +159,26 @@ checklist is the last piece, and it is the user's to run.
   `Amphora/UI/*` for every view's design).
 
 ## Log
+
+- 2026-12-14 — **A9.10 landed — the core suite's coverage gap, closed
+  suite by suite**: a survey compared the iOS `PandoraCoreTests` folder
+  (456 test cases across 40 files) against the Kotlin `:core` suite
+  (378) and found the port missing whole suites that are portable to
+  the JVM. First slice: `PandoraAPITests` (3) and
+  `LegacyPandoraClientTests` (5) — the endpoint constant and the
+  `android-generic` client identity (the `pithos/pandora/data.py`
+  values), and the legacy client's *request shape*: the partner
+  login's plain-JSON body on `application/json` with only `method` in
+  the query, the user login's Blowfish-hex body on `text/plain` with
+  the partner token in the query and the `syncTime` in the decrypted
+  body, a fault envelope surfacing as a typed `PandoraAPIError` with
+  `isSessionExpired`, a transport failure surfacing as
+  `PandoraTransportError("HTTP 503")`, and an auth token carrying
+  reserved characters (`aZ+0/9=`) percent-encoded as
+  `aZ%2B0%2F9%3D`. Ported verbatim from the Swift cases; the only
+  adjustment is the Kotlin `now` parameter (explicit epoch seconds
+  instead of a `Date`) and the sorted-key JSON body the Kotlin
+  `JSONValue.encoded` already produces. `:core` is now 386 tests.
 
 - 2026-12-14 — **A9.9 landed — the app knows where the audio is going
   (the iOS output route)**: iOS's `PlayerService` publishes the live
