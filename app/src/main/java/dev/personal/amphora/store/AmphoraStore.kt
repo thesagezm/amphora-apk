@@ -256,11 +256,6 @@ class AmphoraStore {
      *  queue the same track twice. */
     private var queuedTrackTokens: MutableSet<String> = mutableSetOf()
 
-    /** When the current track began playing — Last.fm wants the start
-     *  time, not the scrobble time (set in the onTrackChanged
-     *  observer). */
-    private var trackStartedAt: Long = System.currentTimeMillis()
-
     /** One backed-off prefetch retry after a failed prefetch (the port
      *  of schedulePrefetchRetry's Task). */
     private var prefetchRetryJob: Job? = null
@@ -551,6 +546,30 @@ class AmphoraStore {
                 scrobbler.isEnabled = intent.enabled
                 updatePreferences { it.copy(scrobblingEnabled = intent.enabled) }
             }
+            is Intent.SetScrobbleTracks -> {
+                scrobbler.scrobbleTracks = intent.enabled
+                updatePreferences { it.copy(scrobbleTracks = intent.enabled) }
+            }
+            is Intent.SetScrobbleNowPlaying -> {
+                scrobbler.nowPlayingEnabled = intent.enabled
+                updatePreferences { it.copy(scrobbleNowPlaying = intent.enabled) }
+            }
+            is Intent.SetScrobblePrimaryArtistOnly -> {
+                scrobbler.primaryArtistOnly = intent.enabled
+                updatePreferences { it.copy(scrobblePrimaryArtistOnly = intent.enabled) }
+            }
+            is Intent.SetScrobbleMinDuration -> {
+                scrobbler.minDuration = intent.seconds.toDouble()
+                updatePreferences { it.copy(scrobbleMinDuration = intent.seconds) }
+            }
+            is Intent.SetScrobbleDelayPercent -> {
+                scrobbler.delayPercent = intent.percent
+                updatePreferences { it.copy(scrobbleDelayPercent = intent.percent) }
+            }
+            is Intent.SetScrobbleMaxDelaySeconds -> {
+                scrobbler.maxDelaySeconds = intent.seconds.toDouble()
+                updatePreferences { it.copy(scrobbleMaxDelaySeconds = intent.seconds) }
+            }
             is Intent.SignOutPandora -> signOut()
             is Intent.ClearHistory -> clearHistory()
             is Intent.ClearArtworkCache -> launchIntent { clearArtworkCache() }
@@ -617,6 +636,21 @@ class AmphoraStore {
         data class AuthenticateLastFm(val username: String, val password: String) : Intent()
         data object SignOutLastFm : Intent()
         data class SetScrobblingEnabled(val enabled: Boolean) : Intent()
+        /** BitChord's "scrobble tracks" switch — the account stays
+         *  connected while no scrobble goes out. */
+        data class SetScrobbleTracks(val enabled: Boolean) : Intent()
+        /** BitChord's "now playing" switch — the profile line stays
+         *  untouched while scrobbles still go out. */
+        data class SetScrobbleNowPlaying(val enabled: Boolean) : Intent()
+        /** BitChord's "primary artist only" switch — joint credits are
+         *  stripped to the first credited artist. */
+        data class SetScrobblePrimaryArtistOnly(val enabled: Boolean) : Intent()
+        /** The shortest song that earns a scrobble, in seconds. */
+        data class SetScrobbleMinDuration(val seconds: Int) : Intent()
+        /** The share of the song that earns a scrobble (0.1…1.0). */
+        data class SetScrobbleDelayPercent(val percent: Double) : Intent()
+        /** The cap on the scrobble delay, in seconds. */
+        data class SetScrobbleMaxDelaySeconds(val seconds: Int) : Intent()
         data object SignOutPandora : Intent()
         /** Wipe the local play history (device-local; Pandora's own
          *  listening data is untouched). */
@@ -669,6 +703,15 @@ class AmphoraStore {
         // session expiry — persist every one of those flips, or a fresh
         // sign-in would be forgotten on the next launch.
         scrobbler.isEnabled = preferences.scrobblingEnabled
+        // BitChord's switches and rule knobs ride in the preferences
+        // too — a file written before these keys existed keeps the
+        // defaults (scrobbles on, now-playing on, the whole artist).
+        scrobbler.scrobbleTracks = preferences.scrobbleTracks
+        scrobbler.nowPlayingEnabled = preferences.scrobbleNowPlaying
+        scrobbler.primaryArtistOnly = preferences.scrobblePrimaryArtistOnly
+        scrobbler.minDuration = preferences.scrobbleMinDuration.toDouble()
+        scrobbler.delayPercent = preferences.scrobbleDelayPercent
+        scrobbler.maxDelaySeconds = preferences.scrobbleMaxDelaySeconds.toDouble()
         scrobbler.onEnabledChanged = { enabled ->
             updatePreferences { it.copy(scrobblingEnabled = enabled) }
         }
@@ -711,21 +754,36 @@ class AmphoraStore {
             // the loadLyrics guard clears any state from a Pandora
             // track); the per-track cache makes repeat listens free.
             loadLyrics(track)
-            // Last.fm: profile "now playing" at track start (radio has
-            // no songs to scrobble). The scrobble itself fires from
-            // `onTrackFinished` (the pithos rule needs the reached
-            // position of the outgoing track).
+            // Last.fm: arm the pending scrobble at track start (radio
+            // has no songs to scrobble) and push the "now playing"
+            // line. The scrobble itself goes out when the *playing*
+            // position crosses the track's threshold — BitChord's
+            // rule, iOS's `playbackTick` — and `onTrackFinished` is
+            // the fallback for a threshold the song only reaches at
+            // its very end.
             if (track != null && !track.isRadio) {
-                trackStartedAt = System.currentTimeMillis()
-                scrobbler.nowPlaying(track)
+                // Last.fm wants the song's start time, not the
+                // scrobble's — the moment the track began playing.
+                scrobbler.trackStarted(track, System.currentTimeMillis())
+            } else {
+                scrobbler.trackCleared()
             }
         }
-        // A track stopping (end, skip, station switch) is the scrobble
-        // moment — pithos evaluates its rule at song-ended.
+        // A track stopping (end, skip, station switch) — the fallback
+        // scrobble moment, for a threshold the song only reached at
+        // its very end.
         player.onTrackFinished.add { track, reachedPosition ->
             // A live stream earns no scrobble — there is no song.
             if (!track.isRadio) {
-                scrobbler.scrobbleIfEarned(track, reachedPosition, trackStartedAt)
+                scrobbler.trackFinished(track, reachedPosition)
+            }
+        }
+        // The playing position crosses the scrobble threshold during
+        // the song (iOS's `playbackTick`). `elapsed` advances only
+        // while the audio runs, so a paused song never crosses.
+        intentScope.launch {
+            player.elapsed.collect { position ->
+                scrobbler.playbackTick(position)
             }
         }
         // "Currently playing" for the Home rows and the hero: the iOS

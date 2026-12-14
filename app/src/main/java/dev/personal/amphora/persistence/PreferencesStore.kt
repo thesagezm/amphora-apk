@@ -41,6 +41,36 @@ data class Preferences(
     /** Whether scrobbling to Last.fm is enabled (only meaningful while a
      *  Last.fm session key exists in the Keystore). */
     val scrobblingEnabled: Boolean = false,
+    /**
+     * Whether scrobbles are submitted (BitChord's "scrobble tracks"
+     * switch): the account can stay connected while only the
+     * now-playing line goes out.
+     */
+    val scrobbleTracks: Boolean = true,
+    /**
+     * Whether the "now playing" line is pushed to the profile
+     * (BitChord's switch) — scrobbles can go out without it.
+     */
+    val scrobbleNowPlaying: Boolean = true,
+    /**
+     * Whether only the first credited artist is scrobbled (BitChord's
+     * "primary artist only" switch) — joint credits are stripped.
+     */
+    val scrobblePrimaryArtistOnly: Boolean = false,
+    /**
+     * The shortest song that earns a scrobble, in seconds (BitChord's
+     * slider).
+     */
+    val scrobbleMinDuration: Int = 30,
+    /**
+     * The share of the song that earns a scrobble (BitChord's slider,
+     * 0.1…1.0).
+     */
+    val scrobbleDelayPercent: Double = 0.5,
+    /**
+     * The cap on the scrobble delay, in seconds (BitChord's slider).
+     */
+    val scrobbleMaxDelaySeconds: Int = 180,
     /** Starred radio stations (Shortwave's favorites), device-local. */
     val radioFavorites: List<RadioStation> = emptyList(),
     /** Recently played radio stations, most recent first. */

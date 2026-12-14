@@ -106,6 +106,43 @@ class Scrobbler(keychain: KeystoreSecretStore) {
     var lastActivityIsError: Boolean by mutableStateOf(false)
         private set
 
+    /**
+     * BitChord's "scrobble tracks" switch — the account can stay
+     * connected while no scrobble is submitted (now-playing only).
+     */
+    var scrobbleTracks: Boolean by mutableStateOf(true)
+
+    /**
+     * BitChord's "now playing" switch — the profile line can be left
+     * alone while scrobbles still go out.
+     */
+    var nowPlayingEnabled: Boolean by mutableStateOf(true)
+
+    /**
+     * BitChord's "primary artist only" switch — joint credits are
+     * stripped to the first artist ("Alice, Bob" → "Alice"), for
+     * services that mishandle them. Off by default: the split is
+     * faithful to BitChord, so "Simon & Garfunkel" becomes "Simon"
+     * when it is on.
+     */
+    var primaryArtistOnly: Boolean by mutableStateOf(false)
+
+    /**
+     * The rule knobs (BitChord's sliders). The defaults are theirs: a
+     * song of 30 s or longer, scrobbled once it has been *played* for
+     * min(50 % of it, 180 s).
+     */
+    var minDuration: Double by mutableStateOf(30.0)
+    var delayPercent: Double by mutableStateOf(0.5)
+    var maxDelaySeconds: Double by mutableStateOf(180.0)
+
+    /** The track waiting for its scrobble, and the moment it started
+     *  (Last.fm wants the song's start time, not the scrobble's). */
+    private var pendingTrack: Track? = null
+    private var pendingStartedAt: Long? = null
+    private var pendingThreshold: Double? = null
+    private var didScrobble: Boolean = false
+
     private val scope = CoroutineScope(Dispatchers.Main)
 
     init {
@@ -172,9 +209,84 @@ class Scrobbler(keychain: KeystoreSecretStore) {
 
     // MARK: - Playback hooks
 
+    /**
+     * A track started playing: arms the pending scrobble (the
+     * threshold from the current settings) and — when the switch is
+     * on — pushes the "now playing" line to the profile.
+     *
+     * The threshold is the crossing point of BitChord's rule: the
+     * scrobble goes out *during* the song, not when it ends.
+     */
+    fun trackStarted(track: Track, startedAt: Long) {
+        pendingTrack = track
+        pendingStartedAt = startedAt
+        didScrobble = false
+        pendingThreshold = ScrobblePolicy.scrobbleThreshold(
+            duration = track.duration.toDouble(),
+            isAdvertisement = track.isAdvertisement,
+            minDuration = minDuration,
+            delayPercent = delayPercent,
+            maxDelaySeconds = maxDelaySeconds,
+        )
+        if (!nowPlayingEnabled) return
+        nowPlaying(track)
+    }
+
+    /**
+     * The current track is gone (stop, station switch, an emptied
+     * queue): the pending scrobble is dropped — a track that never
+     * crossed its threshold earns nothing.
+     */
+    fun trackCleared() {
+        pendingTrack = null
+        pendingThreshold = null
+        pendingStartedAt = null
+        didScrobble = false
+    }
+
+    /**
+     * A playback tick (about twice a second of playing time). When
+     * the position crosses the pending track's threshold, the
+     * scrobble goes out — BitChord's pause-aware timer, expressed as
+     * a comparison: the position advances only while the player
+     * plays, so a paused song never crosses.
+     */
+    fun playbackTick(position: Double) {
+        if (!isReady || !scrobbleTracks || didScrobble) return
+        val track = pendingTrack ?: return
+        val threshold = pendingThreshold ?: return
+        if (position < threshold) return
+        submit(track = track, startedAt = pendingStartedAt)
+    }
+
+    /**
+     * The track stopped being current (natural end, skip, station
+     * switch). The crossing check has normally fired long before;
+     * this is the fallback for a threshold the song only reaches at
+     * its very end (a 100 % delay on a short song).
+     */
+    fun trackFinished(track: Track, reachedPosition: Double) {
+        val pending = pendingTrack
+        val threshold = pendingThreshold
+        val startedAt = pendingStartedAt
+        val alreadyScrobbled = didScrobble
+        trackCleared()
+        if (!isReady || !scrobbleTracks || alreadyScrobbled) return
+        if (pending == null || pending.trackToken != track.trackToken) return
+        if (threshold == null) return
+        if (reachedPosition < threshold) {
+            AppLog.info(
+                "last.fm: not scrobbling \"${track.title}\" (threshold ${threshold.toInt()}s not reached)",
+                AppLog.Category.playback,
+            )
+            return
+        }
+        submit(track = track, startedAt = startedAt)
+    }
+
     /** `track.updateNowPlaying` for a track that just started. Never
      *  blocks or disturbs playback. */
-    fun nowPlaying(track: Track) {
+    private fun nowPlaying(track: Track) {
         if (!isReady || track.isAdvertisement) return
         val key = sessionKey()
         if (key.isEmpty()) return
@@ -183,7 +295,7 @@ class Scrobbler(keychain: KeystoreSecretStore) {
             try {
                 client.updateNowPlaying(
                     sessionKey = key,
-                    artist = track.artist,
+                    artist = scrobbleArtist(track),
                     track = track.title,
                     album = track.album,
                     duration = track.duration.toDouble(),
@@ -197,35 +309,24 @@ class Scrobbler(keychain: KeystoreSecretStore) {
     }
 
     /**
-     * Scrobbles the track that just stopped being current (natural
-     * end, skip, station switch) if pithos's rule says it was earned.
-     * `startedAt` is when the track began playing — Last.fm wants the
-     * start time, not the scrobble time.
+     * `track.scrobble` — one scrobble, carrying the song's *start*
+     * time as the timestamp (Last.fm wants the start, not the
+     * crossing). One attempt per song: a failure surfaces in the
+     * Settings status line rather than being retried in a loop.
      */
-    fun scrobbleIfEarned(track: Track, reachedPosition: Double, startedAt: Long?) {
-        if (!isReady) return
-        val duration = track.duration.toDouble()
-        if (!ScrobblePolicy.shouldScrobble(
-                duration = duration,
-                position = reachedPosition,
-                isAdvertisement = track.isAdvertisement,
-            )
-        ) {
-            AppLog.info(
-                "last.fm: not scrobbling \"${track.title}\" (rule not met, reached ${reachedPosition.toInt()}s)",
-                AppLog.Category.playback,
-            )
-            return
-        }
+    private fun submit(track: Track, startedAt: Long?) {
+        if (startedAt == null) return
         val key = sessionKey()
         if (key.isEmpty()) return
-        val timestamp = (startedAt ?: System.currentTimeMillis()) / 1000L
+        didScrobble = true
+        val duration = track.duration.toDouble()
+        val timestamp = startedAt / 1000L
         AppLog.info("last.fm: scrobbling \"${track.title}\" — ${track.artist}")
         scope.launch {
             try {
                 client.scrobble(
                     sessionKey = key,
-                    artist = track.artist,
+                    artist = scrobbleArtist(track),
                     track = track.title,
                     album = track.album,
                     timestamp = timestamp,
@@ -240,6 +341,13 @@ class Scrobbler(keychain: KeystoreSecretStore) {
     }
 
     // MARK: - Internals
+
+    /**
+     * The artist to scrobble: with BitChord's "primary artist only"
+     * switch on, joint credits are stripped to the first artist.
+     */
+    private fun scrobbleArtist(track: Track): String =
+        if (primaryArtistOnly) ScrobblePolicy.primaryArtist(track.artist) else track.artist
 
     private val isReady: Boolean
         get() = isEnabled && authState !is AuthState.SignedOut

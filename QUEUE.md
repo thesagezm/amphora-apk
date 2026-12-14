@@ -15,7 +15,7 @@ before porting any view).
 ## Current Milestone
 
 **A9** — robustness & parity pass (session-expiry soak, offline states,
-accessibility, output switching, device demo checklist). **A9.1–A9.10
+accessibility, output switching, device demo checklist). **A9.1–A9.12
 landed (2026-12-14): the playback-command fix + the silence-proofing
 + the diagnostics playback line + the gate's regression test + the
 engine-recovery path + the playback-surface accessibility pass + the
@@ -40,21 +40,13 @@ full player's route capsule, the diagnostics `route:` line), plus the
 core-suite coverage survey against the iOS tests (A9.10: the endpoint
 constants and the legacy client's request shape are now covered by
 the port's own tests). A8 remains code-complete; the A9 surface is
-still open — the device demo checklist is the last piece, and it is the
-user's to run.
+still open — the Last.fm settings block now matches iOS (the three
+switches, the three rule knobs, and the scrobble that goes out *during*
+the song when the position crosses the threshold), and the device demo
+checklist is the last piece, and it is the user's to run.
 
 ## Queue (pending, in order)
 
-- **A9.12 — Last.fm settings parity (iOS)**: the iOS Settings' Last.fm
-  block carries three switches and three sliders the Android port
-  lacks: "Scrobble tracks" (only the now-playing line), "Now playing",
-  "Primary Artist Only" (the `ScrobblePolicy.primaryArtist` split that
-  A9.10c ported), and the rule knobs (minimum song duration, delay
-  percentage, maximum delay) — with the scrobble going out *during*
-  the song when the position crosses the threshold (iOS's
-  `playbackTick`), not only when the track ends. The core policy is
-  in place; the app side (Settings toggles + sliders, the tick, the
-  persisted preferences) is not.
 - **A7 verification (user)**: Radio tab → Discover → Popular loads;
   search finds stations; tap a station → audio starts, the row
   highlights, the mini-player shows the station tile; LIVE badge
@@ -169,6 +161,25 @@ user's to run.
   `Amphora/UI/*` for every view's design).
 
 ## Log
+
+- 2026-12-14 — **A9.12 landed — the Last.fm settings block matches iOS,
+  and the scrobble goes out *during* the song**: the iOS Settings' Last.fm
+  section carries three switches and three sliders the Android port
+  lacked, and the port's scrobbler still fired only when a track ended —
+  so a scrobble for a song the user skipped at 90 % never went out, and
+  one for a song heard to the end arrived late. Ported: the three
+  switches ("Scrobble Tracks", "Primary Artist Only", "Now Playing"),
+  the three rule knobs under a "Scrobble Timing" header ("Shortest
+  song" 15…120 s, "Counts after" 10…100 % of it, "At most" 30…300 s),
+  the six persisted preferences that carry them, and the threshold
+  crossing itself: the player's elapsed position is collected and fed to
+  `Scrobbler.playbackTick`, which submits the scrobble the moment the
+  position passes `ScrobblePolicy.scrobbleThreshold(...)` (the song's
+  *start* time is still the timestamp, as Last.fm wants) — the natural
+  end, a skip or a station switch keeps a fallback path for a threshold
+  the song only reaches at its very end. The sliders move the rule live
+  and write to disk once, when the drag ends. `:core` is 402 tests,
+  `:app` 10.
 
 - 2026-12-14 — **A9.10c landed — the scrobble rule is BitChord's now,
   and the transport failure classification has a test at last**:

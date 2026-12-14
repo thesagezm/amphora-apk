@@ -67,6 +67,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -85,6 +87,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -546,6 +549,30 @@ private fun SignedInRows(store: AmphoraStore, name: String) {
                 ),
             )
         }
+        // BitChord's switches: the account can stay connected while
+        // no scrobble goes out, the profile line can be left alone,
+        // and joint credits can be stripped to the first artist.
+        ScrobbleSwitch(
+            title = "Scrobble Tracks",
+            checked = store.scrobbler.scrobbleTracks,
+            onCheckedChange = { enabled ->
+                store.send(AmphoraStore.Intent.SetScrobbleTracks(enabled))
+            },
+        )
+        ScrobbleSwitch(
+            title = "Primary Artist Only",
+            checked = store.scrobbler.primaryArtistOnly,
+            onCheckedChange = { enabled ->
+                store.send(AmphoraStore.Intent.SetScrobblePrimaryArtistOnly(enabled))
+            },
+        )
+        ScrobbleSwitch(
+            title = "Now Playing",
+            checked = store.scrobbler.nowPlayingEnabled,
+            onCheckedChange = { enabled ->
+                store.send(AmphoraStore.Intent.SetScrobbleNowPlaying(enabled))
+            },
+        )
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -619,11 +646,145 @@ private fun SignedInRows(store: AmphoraStore, name: String) {
                 color = labelColor(theme),
             )
         }
+        // The rule (BitChord's sliders): the shortest song that
+        // scrobbles, the share of it that counts, and the cap on the
+        // wait.
+        Text(
+            text = "Scrobble Timing",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = secondaryColor(theme),
+            modifier = Modifier
+                .fillMaxWidth()
+                .amphoraCardRow(theme),
+        )
+        TimingSlider(
+            title = "Shortest song",
+            valueText = "${store.scrobbler.minDuration.toInt()}s",
+            value = store.scrobbler.minDuration.toFloat(),
+            range = 15f..120f,
+            steps = 20,
+            onChange = { store.scrobbler.minDuration = it.toDouble() },
+            onCommit = { store.send(AmphoraStore.Intent.SetScrobbleMinDuration(it.toInt())) },
+        )
+        TimingSlider(
+            title = "Counts after",
+            // Round (not truncate): a float slider step can land a hair
+            // under the whole percent (0.7f is 69.99999…%), and
+            // truncation would show "69% of it".
+            valueText = "${kotlin.math.round(store.scrobbler.delayPercent * 100).toInt()}% of it",
+            value = store.scrobbler.delayPercent.toFloat(),
+            range = 0.1f..1f,
+            steps = 9,
+            onChange = { store.scrobbler.delayPercent = it.toDouble() },
+            onCommit = { store.send(AmphoraStore.Intent.SetScrobbleDelayPercent(it.toDouble())) },
+        )
+        TimingSlider(
+            title = "At most",
+            valueText = "${store.scrobbler.maxDelaySeconds.toInt()}s",
+            value = store.scrobbler.maxDelaySeconds.toFloat(),
+            range = 30f..300f,
+            steps = 27,
+            onChange = { store.scrobbler.maxDelaySeconds = it.toDouble() },
+            onCommit = { store.send(AmphoraStore.Intent.SetScrobbleMaxDelaySeconds(it.toInt())) },
+        )
         DestructiveRow(
             title = "Sign Out of Last.fm",
             icon = null,
             centered = false,
             onClick = { store.send(AmphoraStore.Intent.SignOutLastFm) },
+        )
+    }
+}
+
+/** One of BitChord's switches (iOS `Toggle` inside a card row). */
+@Composable
+private fun ScrobbleSwitch(
+    title: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    val theme = Theme.tokens()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .amphoraCardRow(theme),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title,
+            fontSize = 16.sp,
+            color = labelColor(theme),
+            modifier = Modifier.weight(1f),
+        )
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedTrackColor = theme.accent,
+                checkedThumbColor = theme.accentGlyph,
+            ),
+        )
+    }
+}
+
+/**
+ * One timing slider: its label, the live value and the slider. The
+ * value moves live (the rule follows at once) and is written to disk
+ * once, when the drag ends.
+ */
+@Composable
+private fun TimingSlider(
+    title: String,
+    valueText: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    steps: Int,
+    onChange: (Float) -> Unit,
+    onCommit: (Float) -> Unit,
+) {
+    val theme = Theme.tokens()
+    var local by remember(value) { mutableStateOf(value) }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .amphoraCardRow(theme),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = title,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                color = labelColor(theme),
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = valueText,
+                fontSize = 12.sp,
+                color = secondaryColor(theme),
+            )
+        }
+        Slider(
+            value = local,
+            onValueChange = {
+                local = it
+                onChange(it)
+            },
+            onValueChangeFinished = { onCommit(local) },
+            valueRange = range,
+            steps = steps,
+            colors = SliderDefaults.colors(
+                thumbColor = theme.accentText,
+                activeTrackColor = theme.accentText,
+                inactiveTrackColor = theme.progressTrack,
+            ),
+            modifier = Modifier.semantics {
+                contentDescription = title
+                stateDescription = valueText
+            },
         )
     }
 }
