@@ -33,7 +33,6 @@
 
 package dev.personal.amphora.ui
 
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.EaseInOut
 import androidx.compose.animation.core.RepeatMode
@@ -41,8 +40,6 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -68,7 +65,6 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeDown
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.Bookmark
-import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.HearingDisabled
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MusicNote
@@ -129,7 +125,10 @@ fun NowPlayingView(store: AmphoraStore, onDismiss: () -> Unit) {
     var isShowingTuning by remember { mutableStateOf(false) }
     var isShowingSleepTimer by remember { mutableStateOf(false) }
     var isShowingLyrics by remember { mutableStateOf(false) }
-    var isShowingUpNext by remember { mutableStateOf(false) }
+    // The queue panel (iOS's `isShowingQueue`): it rides in the artwork
+    // region, and the lyrics panel and the queue panel are exclusive —
+    // one panel at a time (iOS's rule).
+    var isShowingQueue by remember { mutableStateOf(false) }
     // The playback-speed picker (iOS's `Playback Speed` Picker inside
     // the actions menu). A live stream has no speed — its edge cannot
     // be outpaced — so the entry is not offered for radio.
@@ -313,25 +312,9 @@ fun NowPlayingView(store: AmphoraStore, onDismiss: () -> Unit) {
                     modifier = Modifier.weight(1f),
                     textAlign = TextAlign.Center,
                 )
-                // The lyrics toggle (iOS: quote.bubble/quote.bubble.fill
-                // — one Material glyph, tinted while shown). A radio
-                // stream has no lyrics — unless the station's current
-                // song has been identified.
-                if (showsLyricsToggle) {
-                    IconButton(
-                        onClick = { isShowingLyrics = !isShowingLyrics },
-                        modifier = Modifier.semantics {
-                            contentDescription =
-                                if (isShowingLyrics) "Hide lyrics" else "Show lyrics"
-                        },
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.FormatQuote,
-                            contentDescription = null,
-                            tint = if (isShowingLyrics) theme.accent else labelColor(theme),
-                        )
-                    }
-                }
+                // The lyrics toggle lives in the player's dock now (the
+                // iOS `PlayerDock`), so the toolbar stays ellipsis +
+                // Done — the way iOS's does.
                 TextButton(
                     onClick = onDismiss,
                     modifier = Modifier.padding(end = 4.dp),
@@ -360,14 +343,29 @@ fun NowPlayingView(store: AmphoraStore, onDismiss: () -> Unit) {
                         track = current,
                         playing = playing,
                         haptics = haptics,
-                        isShowingUpNext = isShowingUpNext,
-                        onToggleUpNext = { isShowingUpNext = !isShowingUpNext },
                         draftVolume = draftVolume,
                         onVolumeLive = { draftVolume = it },
                         onVolumeSettled = { live ->
                             store.send(AmphoraStore.Intent.SetPlaybackVolume(live))
                             draftVolume = null
                         },
+                    )
+                    PlayerDock(
+                        isShowingLyrics = isShowingLyrics,
+                        isShowingQueue = isShowingQueue,
+                        showsLyrics = showsLyricsToggle,
+                        showsQueue = !current.isRadio,
+                        sleepTimerLabel = if (store.sleepTimer.isOff) null else store.sleepTimerLabel,
+                        onToggleLyrics = {
+                            isShowingLyrics = !isShowingLyrics
+                            if (isShowingLyrics) isShowingQueue = false
+                        },
+                        onToggleQueue = {
+                            isShowingQueue = !isShowingQueue
+                            if (isShowingQueue) isShowingLyrics = false
+                        },
+                        onSleepTimer = { isShowingSleepTimer = true },
+                        modifier = Modifier.padding(bottom = 16.dp),
                     )
                     Confirmation(store)
                     if (errorMessage != null) {
@@ -394,7 +392,17 @@ fun NowPlayingView(store: AmphoraStore, onDismiss: () -> Unit) {
                         .padding(top = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(20.dp),
                 ) {
-                    Artwork(store, current)
+                    // The flexible region: the artwork, or the frosted
+                    // queue panel in its place (iOS's `mainRegion`).
+                    // Playback continues underneath either way.
+                    if (isShowingQueue) {
+                        PlayerQueuePanel(
+                            store = store,
+                            modifier = Modifier.padding(horizontal = 20.dp),
+                        )
+                    } else {
+                        Artwork(store, current)
+                    }
                     TrackHeader(store, current)
                     // "Car Audio" — where the audio is actually going,
                     // whenever that is not the phone's own speaker (the
@@ -411,14 +419,29 @@ fun NowPlayingView(store: AmphoraStore, onDismiss: () -> Unit) {
                         track = current,
                         playing = playing,
                         haptics = haptics,
-                        isShowingUpNext = isShowingUpNext,
-                        onToggleUpNext = { isShowingUpNext = !isShowingUpNext },
                         draftVolume = draftVolume,
                         onVolumeLive = { draftVolume = it },
                         onVolumeSettled = { live ->
                             store.send(AmphoraStore.Intent.SetPlaybackVolume(live))
                             draftVolume = null
                         },
+                    )
+                    PlayerDock(
+                        isShowingLyrics = isShowingLyrics,
+                        isShowingQueue = isShowingQueue,
+                        showsLyrics = showsLyricsToggle,
+                        showsQueue = !current.isRadio,
+                        sleepTimerLabel = if (store.sleepTimer.isOff) null else store.sleepTimerLabel,
+                        onToggleLyrics = {
+                            isShowingLyrics = !isShowingLyrics
+                            if (isShowingLyrics) isShowingQueue = false
+                        },
+                        onToggleQueue = {
+                            isShowingQueue = !isShowingQueue
+                            if (isShowingQueue) isShowingLyrics = false
+                        },
+                        onSleepTimer = { isShowingSleepTimer = true },
+                        modifier = Modifier.padding(bottom = 16.dp),
                     )
                     Confirmation(store)
                     if (errorMessage != null) {
@@ -775,8 +798,6 @@ private fun PlayerControls(
     track: Track,
     playing: Boolean,
     haptics: dev.personal.amphora.support.Haptics,
-    isShowingUpNext: Boolean,
-    onToggleUpNext: () -> Unit,
     draftVolume: Float?,
     onVolumeLive: (Float) -> Unit,
     onVolumeSettled: (Float) -> Unit,
@@ -820,11 +841,6 @@ private fun PlayerControls(
             // the thumbs would fire at a synthetic `radio.<uuid>` token.
             FeedbackBar(store = store, accent = ArtworkThemeController.colors.accent.asColor())
         }
-        UpNext(
-            store = store,
-            isExpanded = isShowingUpNext,
-            onToggle = onToggleUpNext,
-        )
     }
 }
 
@@ -1160,96 +1176,6 @@ private fun VolumeControl(
     }
 }
 
-/** Pithos-style "Up Next": the next few tracks the queue will play.
- *  Collapsed to a one-line header (with the immediate next title);
- *  expanding reveals up to four rows. Hidden while nothing is queued. */
-@Composable
-private fun UpNext(
-    store: AmphoraStore,
-    isExpanded: Boolean,
-    onToggle: () -> Unit,
-) {
-    val upcoming by store.player.upcomingTracks.collectAsState()
-    val shown = upcoming.take(4)
-    if (shown.isEmpty()) return
-    val palette = ArtworkThemeController.colors
-
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                // 48 dp touch target (AGENTS.md's accessibility floor).
-                // The header keeps its single-line look — the text just
-                // sits centred in the taller row.
-                .heightIn(min = 48.dp)
-                .clickable(onClick = onToggle)
-                .semantics {
-                    contentDescription = "Up Next"
-                    stateDescription = if (isExpanded) "Expanded" else "Collapsed"
-                },
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "Up Next",
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = palette.accent.asColor(),
-            )
-            Text(
-                text = shown.firstOrNull()?.title.orEmpty(),
-                fontSize = 13.sp,
-                color = Color.White.copy(alpha = 0.45f),
-                maxLines = 1,
-            )
-        }
-        AnimatedVisibility(
-            visible = isExpanded,
-            enter = expandVertically(),
-            exit = shrinkVertically(),
-        ) {
-            Column {
-                shown.forEach { upcomingTrack ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        CachedArtwork(
-                            urlString = upcomingTrack.artworkUrl,
-                            cornerRadius = 6.dp,
-                            modifier = Modifier.size(38.dp),
-                        )
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = upcomingTrack.title,
-                                fontSize = 15.sp,
-                                color = Color.White,
-                                maxLines = 1,
-                            )
-                            Text(
-                                text = upcomingTrack.artist,
-                                fontSize = 12.sp,
-                                color = Color.White.copy(alpha = 0.6f),
-                                maxLines = 1,
-                            )
-                        }
-                        if (upcomingTrack.isAdvertisement) {
-                            Text(
-                                text = "AD",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFFFFD60A),
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
 
 /**
  * "Car Audio" — where the audio is actually going, whenever that is not

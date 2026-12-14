@@ -15,7 +15,7 @@ before porting any view).
 ## Current Milestone
 
 **A9** — robustness & parity pass (session-expiry soak, offline states,
-accessibility, output switching, device demo checklist). **A9.1–A9.13
+accessibility, output switching, device demo checklist). **A9.1–A9.14
 landed (2026-12-14): the playback-command fix + the silence-proofing
 + the diagnostics playback line + the gate's regression test + the
 engine-recovery path + the playback-surface accessibility pass + the
@@ -49,13 +49,6 @@ is the user's to run.
 
 ## Queue (pending, in order)
 
-- **A9.14 — the player's dock + the frosted "Up Next" panel (iOS
-  `PlayerDock` + `PlayerQueuePanel`)**: the iOS player puts four frosted
-  discs under the transport (lyrics, queue, sleep timer, output) and
-  swaps the artwork region for a frosted queue panel when the queue
-  disc is pressed — the collapsed "Up Next" disclosure the Android port
-  still carries is the older shape. The port has the dock's lyrics and
-  sleep-timer actions in the toolbar instead.
 - **A9.15 — Track Stats sheet (iOS `TrackStatsSheet`)**: the iOS actions
   menu offers "Track Stats"; the Android menu has no such entry.
 - **A9.16 — lyrics offset sheet (iOS `LyricsOffsetSheet`)**: iOS lets
@@ -178,6 +171,25 @@ is the user's to run.
   `Amphora/UI/*` for every view's design).
 
 ## Log
+
+- 2026-12-14 — **A9.14 landed — the player's dock row and the frosted
+  "Up Next" panel (the iOS `PlayerDock` + `PlayerQueuePanel`)**: the iOS
+  player owns four frosted discs under the transport (lyrics, queue,
+  sleep timer, output) and swaps the artwork region for a frosted queue
+  panel when the queue disc is pressed; the Android port still carried
+  the older shape — a one-line "Up Next" disclosure under the thumbs
+  and the lyrics toggle in the toolbar. Ported: the dock row (the
+  lyrics, queue and sleep-timer discs, 44 dp, the accent tint on the
+  open panel and the running timer, the lyrics and the queue exclusive
+  — one panel at a time), the frosted queue panel (the "Up Next"
+  header with the immediate title, the queued rows with their place,
+  cover, credit and AD badge, the "Nothing queued" empty state), and
+  the toolbar's loss of the lyrics button — it stays ellipsis + Done,
+  the way iOS's does. The old disclosure is gone. Port delta: iOS's
+  fourth disc is the AirPlay route picker; the Android port keeps the
+  route as the "Car Audio" caption and the system output switcher
+  (AGENTS.md deprioritizes a custom output picker), so the dock
+  carries three discs. `:core` is 402 tests, `:app` 15.
 
 - 2026-12-14 — **A9.13 landed — a song can be sped or slowed (the iOS
   playback-speed picker)**: the iOS player offers 0.5×–2× in its actions
