@@ -15,7 +15,7 @@ before porting any view).
 ## Current Milestone
 
 **A9** — robustness & parity pass (session-expiry soak, offline states,
-accessibility, output switching, device demo checklist). **A9.1–A9.12
+accessibility, output switching, device demo checklist). **A9.1–A9.13
 landed (2026-12-14): the playback-command fix + the silence-proofing
 + the diagnostics playback line + the gate's regression test + the
 engine-recovery path + the playback-surface accessibility pass + the
@@ -42,11 +42,28 @@ constants and the legacy client's request shape are now covered by
 the port's own tests). A8 remains code-complete; the A9 surface is
 still open — the Last.fm settings block now matches iOS (the three
 switches, the three rule knobs, and the scrobble that goes out *during*
-the song when the position crosses the threshold), and the device demo
-checklist is the last piece, and it is the user's to run.
+the song when the position crosses the threshold), a song can be sped
+or slowed (0.5×–2×, remembered across launches, pinned to 1× for a
+live stream), and the device demo checklist is the last piece, and it
+is the user's to run.
 
 ## Queue (pending, in order)
 
+- **A9.14 — the player's dock + the frosted "Up Next" panel (iOS
+  `PlayerDock` + `PlayerQueuePanel`)**: the iOS player puts four frosted
+  discs under the transport (lyrics, queue, sleep timer, output) and
+  swaps the artwork region for a frosted queue panel when the queue
+  disc is pressed — the collapsed "Up Next" disclosure the Android port
+  still carries is the older shape. The port has the dock's lyrics and
+  sleep-timer actions in the toolbar instead.
+- **A9.15 — Track Stats sheet (iOS `TrackStatsSheet`)**: the iOS actions
+  menu offers "Track Stats"; the Android menu has no such entry.
+- **A9.16 — lyrics offset sheet (iOS `LyricsOffsetSheet`)**: iOS lets
+  the user nudge the lyrics timing when a synced track runs early or
+  late; the Android lyrics panel has no offset control.
+- **A9.17 — current lyric strip (iOS `CurrentLyricStrip`)**: iOS shows
+  the current line as a strip; the Android port has the full lyrics
+  panel only.
 - **A7 verification (user)**: Radio tab → Discover → Popular loads;
   search finds stations; tap a station → audio starts, the row
   highlights, the mini-player shows the station tile; LIVE badge
@@ -161,6 +178,19 @@ checklist is the last piece, and it is the user's to run.
   `Amphora/UI/*` for every view's design).
 
 ## Log
+
+- 2026-12-14 — **A9.13 landed — a song can be sped or slowed (the iOS
+  playback-speed picker)**: the iOS player offers 0.5×–2× in its actions
+  menu, the rate survives a relaunch and a station switch, and a live
+  stream is pinned to 1× (its edge cannot be outpaced). The Android port
+  had no speed control at all. Ported: the rules as a pure seam
+  (`PlaybackSpeed`: the clamp, the radio pin, the seven offered rates,
+  the label), the engine write (`MediaController.setPlaybackSpeed`, on
+  the main thread, applied again whenever the current track changes so
+  the rate follows the song), the `SetPlaybackRate` intent with its
+  persisted preference (1× is stored as "no preference"), the menu entry
+  with the current rate beside it and the picker sheet, and five unit
+  tests for the rules. `:core` is 402 tests, `:app` 15.
 
 - 2026-12-14 — **CI now runs the app's unit tests too (user-approved
   2026-12-14)**: the workflow ran `:core:test` + `:app:assembleDebug`, so

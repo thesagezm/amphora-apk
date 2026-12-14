@@ -74,6 +74,7 @@ import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -81,6 +82,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -122,11 +124,16 @@ fun NowPlayingView(store: AmphoraStore, onDismiss: () -> Unit) {
     val state by store.player.state.collectAsState()
     val errorMessage by store.player.errorMessage.collectAsState()
     val radioIdentification = store.radioIdentification
+    val playbackSpeed by store.player.playbackSpeed.collectAsState()
     var isShowingActions by remember { mutableStateOf(false) }
     var isShowingTuning by remember { mutableStateOf(false) }
     var isShowingSleepTimer by remember { mutableStateOf(false) }
     var isShowingLyrics by remember { mutableStateOf(false) }
     var isShowingUpNext by remember { mutableStateOf(false) }
+    // The playback-speed picker (iOS's `Playback Speed` Picker inside
+    // the actions menu). A live stream has no speed — its edge cannot
+    // be outpaced — so the entry is not offered for radio.
+    var isShowingSpeedPicker by remember { mutableStateOf(false) }
     // The volume while the slider is being dragged. The level is
     // applied live, but it is only written to disk when the drag ends.
     var draftVolume by remember { mutableStateOf<Float?>(null) }
@@ -218,6 +225,37 @@ fun NowPlayingView(store: AmphoraStore, onDismiss: () -> Unit) {
                                 },
                             )
                         } else {
+                            // The playback speed (iOS's `Playback Speed`
+                            // Picker): the current rate rides beside the
+                            // label, the way iOS's picker shows its
+                            // selection.
+                            DropdownMenuItem(
+                                text = {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        Text("Playback Speed", color = labelColor(theme))
+                                        Text(
+                                            text = formatRate(playbackSpeed),
+                                            color = secondaryColor(theme),
+                                            fontSize = 13.sp,
+                                        )
+                                    }
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        Icons.Rounded.Speed,
+                                        contentDescription = null,
+                                        tint = labelColor(theme),
+                                    )
+                                },
+                                onClick = {
+                                    isShowingActions = false
+                                    isShowingSpeedPicker = true
+                                },
+                            )
+                            HorizontalDivider()
                             DropdownMenuItem(
                                 text = { Text("Tune Station…", color = labelColor(theme)) },
                                 leadingIcon = {
@@ -421,6 +459,90 @@ fun NowPlayingView(store: AmphoraStore, onDismiss: () -> Unit) {
             containerColor = theme.background,
         ) {
             SleepTimerSheet(store = store, onDismiss = { isShowingSleepTimer = false })
+        }
+    }
+    if (isShowingSpeedPicker) {
+        val theme = Theme.tokens()
+        androidx.compose.material3.ModalBottomSheet(
+            onDismissRequest = { isShowingSpeedPicker = false },
+            sheetState = androidx.compose.material3.rememberModalBottomSheetState(
+                skipPartiallyExpanded = true,
+            ),
+            containerColor = theme.background,
+        ) {
+            PlaybackSpeedSheet(
+                current = playbackSpeed,
+                onSelect = { rate ->
+                    store.send(AmphoraStore.Intent.SetPlaybackRate(rate))
+                    isShowingSpeedPicker = false
+                },
+                onDismiss = { isShowingSpeedPicker = false },
+            )
+        }
+    }
+}
+
+/** The rates iOS offers, in order — the same seven steps. */
+private val PLAYBACK_RATES = dev.personal.amphora.player.PlaybackSpeed.rates
+
+/** The rate as the user reads it: "1×", "1.25×". */
+private fun formatRate(rate: Float): String =
+    dev.personal.amphora.player.PlaybackSpeed.label(rate)
+
+/**
+ * The playback-speed picker (iOS's `Playback Speed` Picker inside the
+ * actions menu): the seven rates, the current one marked. The speed
+ * takes effect at once — the song keeps playing while the sheet is
+ * open — and it is remembered across launches.
+ */
+@Composable
+private fun PlaybackSpeedSheet(
+    current: Float,
+    onSelect: (Float) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val theme = Theme.tokens()
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 8.dp),
+    ) {
+        Text(
+            text = "Playback Speed",
+            fontSize = 17.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = labelColor(theme),
+        )
+        PLAYBACK_RATES.forEach { rate ->
+            val selected = current == rate
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onSelect(rate) }
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(
+                    selected = selected,
+                    onClick = { onSelect(rate) },
+                    colors = androidx.compose.material3.RadioButtonDefaults.colors(
+                        selectedColor = theme.accent,
+                    ),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = formatRate(rate),
+                    fontSize = 16.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    color = labelColor(theme),
+                )
+            }
+        }
+        TextButton(
+            onClick = onDismiss,
+            modifier = Modifier.align(Alignment.End),
+        ) {
+            Text("Done", color = theme.accentText)
         }
     }
 }

@@ -60,6 +60,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import pandoracore.Track
+import pandoracore.isRadio
 
 /** Coarse playback state for the UI — the port of PlayerService.PlaybackState. */
 enum class PlaybackState {
@@ -504,6 +505,51 @@ class PlaybackClient(private val context: Context) {
         _volume.value = clamped
     }
 
+    /**
+     * The app's playback speed (0.5...2) — the port of iOS's
+     * `PlayerService.playbackRate`. A song can be sped or slowed; the
+     * time-pitch algorithm keeps the pitch, so a slowed voice still
+     * sounds like a voice.
+     */
+    private val _playbackSpeed = MutableStateFlow(1f)
+    val playbackSpeed: StateFlow<Float> = _playbackSpeed
+
+    /**
+     * Sets the playback speed, clamped to 0.5...2 — the range the
+     * time-pitch algorithm renders well (iOS's rule).
+     */
+    fun setPlaybackSpeed(value: Float) {
+        val clamped = PlaybackSpeed.clamp(value)
+        _playbackSpeed.value = clamped
+        // The controller is a main-thread object (Media3 checks the
+        // calling thread), and an intent can arrive from any dispatcher
+        // — so the write hops to the main scope first.
+        scope.launch { applyPlaybackSpeed(clamped) }
+    }
+
+    /**
+     * The single writer for the speed (the port of iOS's
+     * `applyPlaybackRate`): a live stream is pinned to 1× — its edge
+     * cannot be outpaced — and the stored speed follows the track (the
+     * rate belongs to the new track), so it is re-applied whenever the
+     * current track changes.
+     */
+    private fun applyPlaybackSpeed(value: Float) {
+        val controller = connected ?: return
+        val track = _currentTrack.value
+        val rate = PlaybackSpeed.effective(value, isRadio = track?.isRadio == true)
+        try {
+            controller.setPlaybackSpeed(rate)
+        } catch (error: Exception) {
+            // A refused speed must never take playback down; the song
+            // simply keeps its own rate.
+            AppLog.error(
+                "playback speed change failed: ${error.javaClass.simpleName}",
+                AppLog.Category.playback,
+            )
+        }
+    }
+
     /** Jumps forward in the current track (remote command). */
     fun skipForward(by: Double) = withController { controller ->
         if (controller.mediaItemCount == 0) return@withController
@@ -622,6 +668,9 @@ class PlaybackClient(private val context: Context) {
         _currentTrack.value = track
         _elapsed.value = 0.0
         _duration.value = track?.duration?.toDouble() ?: 0.0
+        // The rate belongs to the new track (iOS): a stored speed
+        // resumes with the next song, and a live stream is pinned to 1×.
+        applyPlaybackSpeed(_playbackSpeed.value)
         for (observer in onTrackChanged) {
             observer(track)
         }

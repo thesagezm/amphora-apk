@@ -496,6 +496,15 @@ class AmphoraStore {
                 player.setVolume(intent.volume)
                 updatePreferences { it.copy(playbackVolume = intent.volume) }
             }
+            is Intent.SetPlaybackRate -> {
+                // The speed is remembered across launches (iOS's rule):
+                // 1× is stored as "no preference" so the file stays
+                // clean, and a stored speed resumes with the next song.
+                player.setPlaybackSpeed(intent.rate)
+                updatePreferences {
+                    it.copy(playbackRate = if (intent.rate == 1f) null else intent.rate)
+                }
+            }
             is Intent.RateCurrentTrack ->
                 launchIntent { rateCurrentTrack(intent.rating) }
             is Intent.RemoveCurrentRating -> launchIntent { removeCurrentRating() }
@@ -597,6 +606,9 @@ class AmphoraStore {
         data object TogglePlayback : Intent()
         data object SkipToNext : Intent()
         data class SetPlaybackVolume(val volume: Float) : Intent()
+        /** The playback speed (0.5...2) — the port of iOS's
+         *  `setPlaybackRate`. */
+        data class SetPlaybackRate(val rate: Float) : Intent()
         data class RateCurrentTrack(val rating: FeedbackRating) : Intent()
         data object RemoveCurrentRating : Intent()
         data class SetSleepTimer(val timer: SleepTimer) : Intent()
@@ -684,6 +696,9 @@ class AmphoraStore {
         // The playback volume survives a relaunch. `null` (a file written
         // before the key existed) means full volume.
         player.setVolume(preferences.playbackVolume ?: 1f)
+        // The playback speed survives a relaunch too. `null` (a file
+        // written before the key existed) means normal speed.
+        player.setPlaybackSpeed(preferences.playbackRate ?: 1f)
         // A sleep timer survives a relaunch: restore it and resume the
         // countdown if its deadline is still ahead.
         val storedTimer = preferences.sleepTimer

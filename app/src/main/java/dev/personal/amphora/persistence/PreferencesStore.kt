@@ -84,6 +84,12 @@ data class Preferences(
      * preference. `null` means "full volume".
      */
     val playbackVolume: Float? = null,
+    /**
+     * The app's playback speed (0.5...2). Optional on purpose, like the
+     * volume: a missing key means 1× (normal speed), so a file written
+     * before this key existed still decodes.
+     */
+    val playbackRate: Float? = null,
 )
 
 /** Reads and writes [Preferences] as JSON in app-private storage. */
