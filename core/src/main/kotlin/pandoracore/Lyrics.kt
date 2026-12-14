@@ -32,6 +32,20 @@ import kotlinx.serialization.Serializable
 
 // MARK: Line
 
+/**
+ * One timed word inside a lyric line — word-exact timing data from a
+ * provider that carries it (e.g. a rich-sync source). `timestamp` is
+ * the word's start; its end is the next word's start (or the line's
+ * end for the last word), mirroring the lines' own convention.
+ */
+@Serializable
+data class LyricWord(
+    /** Start of the word, in seconds from the beginning of the track. */
+    val timestamp: Double,
+    /** The word. */
+    val text: String,
+)
+
 /** One lyric line: when it starts and what it says. */
 @Serializable
 data class LyricLine(
@@ -46,10 +60,17 @@ data class LyricLine(
     var translation: String? = null,
     /**
      * `text` spelled in alphabet letters (romanization) for lyrics
-     * written in a non-Latin script — "사랑해" → "salanghae". Null when the
-     * line needs none, or none was fetched.
+     * written in a non-Latin script — "사랑해" → "salanghae". Null when
+     * the line needs none, or none was fetched.
      */
     var romanization: String? = null,
+    /**
+     * Word-exact timings when the provider carries them — the sweep
+     * follows real word starts instead of interpolating across the
+     * line. Null (or empty) when the source is line-timed only; a
+     * payload written before this key existed decodes as null.
+     */
+    val words: List<LyricWord>? = null,
 ) {
     val id: String
         get() = "$timestamp-$text"

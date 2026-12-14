@@ -160,6 +160,24 @@ user's to run.
 
 ## Log
 
+- 2026-12-14 — **A9.10b landed — the swept lyric line's math (the
+  `LyricSweep` core seam)**: the iOS core carries `LyricSweep.swift`
+  — the pure wavefront math behind the swept lyric line — and the
+  Kotlin port had none of it: no `LyricWord`, no `LyricLine.words`,
+  no sweep. Ported now: `LyricWord` (a word's start, its end being
+  the next word's start) and the optional `words` list on
+  `LyricLine` (a payload written before the key existed still
+  decodes, as null), plus `core/…/LyricSweep.kt` with both regimes
+  — word-exact (each word's own window, a degenerate window reading
+  as "complete once reached", a word stamped before the line's
+  window clamped to it) and the interpolated fallback (the line's
+  window divided across the space-separated tokens weighted by
+  character counts, separator spaces owning a slice of their own) —
+  and the per-letter progress the swell rides. The 14 iOS cases came
+  with it, assertions unchanged. One port delta: the Swift
+  `at now:` label is a Kotlin keyword, so the parameter is `now`.
+  `:core` is now 400 tests.
+
 - 2026-12-14 — **A9.10 landed — the core suite's coverage gap, closed
   suite by suite**: a survey compared the iOS `PandoraCoreTests` folder
   (456 test cases across 40 files) against the Kotlin `:core` suite
