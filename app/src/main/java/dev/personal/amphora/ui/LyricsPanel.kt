@@ -11,29 +11,29 @@
 //  business logic.
 //
 //  Port deltas (documented per AGENTS.md):
-//  - SF Symbols mapping: checkmark.circle.fill → CheckCircle,
-//    character.bubble → Translate, exclamationmark.triangle.fill →
-//    Warning, text.quote → FormatQuote.
+//  - SF Symbols mapping: globe → Public, character.bubble → Translate,
+//    clock → Schedule, text.quote → FormatQuote.
 //  - `.bordered` + `.tint(accent)` becomes a rounded Button with a
 //    matte accent wash (the app's button language).
 //  - `ScrollViewReader.scrollTo(_, anchor: .center)` becomes
 //    `animateScrollToItem` on the active line (the LazyColumn centers
 //    approximately; the highlight itself is exact).
+//  - The iOS `.ultraThinMaterial` disc becomes the player's own frosted
+//    surface (`Theme.tokens().playerSurface`).
 //
 
 package dev.personal.amphora.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -41,17 +41,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Schedule
-import androidx.compose.material.icons.rounded.Translate
-import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -66,7 +61,6 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -76,7 +70,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.personal.amphora.store.AmphoraStore
 import dev.personal.amphora.store.ArtworkThemeController
-import dev.personal.amphora.store.LyricsTranslationState
 import dev.personal.amphora.support.rememberHaptics
 import kotlinx.coroutines.delay
 import pandoracore.Lyrics
@@ -89,15 +82,31 @@ fun LyricsPanel(store: AmphoraStore) {
     val lyrics = store.lyrics
     val palette = ArtworkThemeController.colors
     var isShowingOffset by remember { mutableStateOf(false) }
+    // BitChord's sub-line toggles: the romanization and the English
+    // translation are readable on demand and hideable again — the
+    // discs above the panel carry both states.
+    var isRomanizationVisible by remember { mutableStateOf(true) }
+    var isTranslationVisible by remember { mutableStateOf(true) }
     when {
         lyrics != null && !lyrics.isEmpty -> {
             Column {
-                TranslationBar(
+                SubLineBar(
                     store = store,
+                    lyrics = lyrics,
                     accent = palette.accent.asColor(),
+                    isRomanizationVisible = isRomanizationVisible,
+                    onToggleRomanization = { isRomanizationVisible = !isRomanizationVisible },
+                    isTranslationVisible = isTranslationVisible,
+                    onToggleTranslation = { isTranslationVisible = !isTranslationVisible },
                     onShowOffset = { isShowingOffset = true },
                 )
-                PanelContent(store, lyrics, palette.accent.asColor())
+                PanelContent(
+                    store = store,
+                    lyrics = lyrics,
+                    accent = palette.accent.asColor(),
+                    isRomanizationVisible = isRomanizationVisible,
+                    isTranslationVisible = isTranslationVisible,
+                )
             }
         }
         store.isLoadingLyrics -> Loading()
@@ -117,150 +126,32 @@ fun LyricsPanel(store: AmphoraStore) {
     }
 }
 
-/**
- * The translate control: a **Translate** button while there is
- * something to translate, a "Translating…" state while the request is
- * in flight, and the result once it is known — translated, already
- * English, or failed (with a retry).
- */
 @Composable
-private fun TranslationBar(
+private fun PanelContent(
     store: AmphoraStore,
+    lyrics: Lyrics,
     accent: Color,
-    onShowOffset: () -> Unit,
+    isRomanizationVisible: Boolean,
+    isTranslationVisible: Boolean,
 ) {
-    val theme = Theme.tokens()
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 28.dp)
-            .padding(bottom = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        when (val state = store.lyricsTranslationState) {
-            is LyricsTranslationState.None -> {}
-            is LyricsTranslationState.Translating -> {
-                CircularProgressIndicator(
-                    color = secondaryColor(theme),
-                    modifier = Modifier.size(14.dp),
-                    strokeWidth = 2.dp,
-                )
-                Text(
-                    text = "Translating…",
-                    fontSize = 13.sp,
-                    color = secondaryColor(theme),
-                )
-            }
-            is LyricsTranslationState.Translated -> {
-                Icon(
-                    imageVector = Icons.Rounded.CheckCircle,
-                    contentDescription = null,
-                    tint = accent,
-                    modifier = Modifier.size(14.dp),
-                )
-                Text(
-                    text = "Translated",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = accent,
-                )
-            }
-            is LyricsTranslationState.AlreadyEnglish -> {
-                Icon(
-                    imageVector = Icons.Rounded.Translate,
-                    contentDescription = null,
-                    tint = secondaryColor(theme),
-                    modifier = Modifier.size(14.dp),
-                )
-                Text(
-                    text = "Already in English",
-                    fontSize = 13.sp,
-                    color = secondaryColor(theme),
-                )
-            }
-            is LyricsTranslationState.Failed -> {
-                Icon(
-                    imageVector = Icons.Rounded.Warning,
-                    contentDescription = null,
-                    tint = Color(0xFFFFD60A),
-                    modifier = Modifier.size(14.dp),
-                )
-                Text(
-                    text = state.message,
-                    fontSize = 13.sp,
-                    color = Color(0xFFFFD60A),
-                    maxLines = 2,
-                )
-            }
-        }
-        Spacer(modifier = Modifier.weight(1f))
-        // The timing disc (iOS): accent while an offset is applied, so
-        // "why are the lyrics weird?" has a visible answer.
-        IconButton(
-            onClick = onShowOffset,
-            modifier = Modifier.semantics {
-                contentDescription = "Adjust lyrics timing"
-                if (store.lyricsOffset != 0.0) {
-                    stateDescription = "Offset ${store.lyricsOffset} seconds"
-                }
-            },
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Schedule,
-                contentDescription = null,
-                tint = if (store.lyricsOffset != 0.0) {
-                    accent
-                } else {
-                    secondaryColor(theme)
-                },
-                modifier = Modifier.size(18.dp),
-            )
-        }
-        when (store.lyricsTranslationState) {
-            is LyricsTranslationState.None ->
-                TranslateButton(store, label = "Translate", accent = accent)
-            is LyricsTranslationState.Failed ->
-                TranslateButton(store, label = "Retry", accent = accent)
-            else -> {}
-        }
-    }
-}
-
-@Composable
-private fun TranslateButton(store: AmphoraStore, label: String, accent: Color) {
-    val haptics = rememberHaptics()
-    Button(
-        onClick = {
-            haptics.light()
-            store.send(AmphoraStore.Intent.TranslateLyrics)
-        },
-        shape = CircleShape,
-        colors = ButtonDefaults.buttonColors(
-            containerColor = accent.copy(alpha = 0.16f),
-            contentColor = accent,
-        ),
-        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-        modifier = Modifier.semantics {
-            contentDescription = "Translate the lyrics into English"
-        },
-    ) {
-        Icon(
-            imageVector = Icons.Rounded.Translate,
-            contentDescription = null,
-            modifier = Modifier.size(14.dp),
-        )
-        Spacer(modifier = Modifier.size(6.dp))
-        Text(text = label, fontSize = 13.sp)
-    }
-}
-
-@Composable
-private fun PanelContent(store: AmphoraStore, lyrics: Lyrics, accent: Color) {
+    val showsTranslation = SubLineDiscs.isTranslationShown(
+        store.lyricsTranslationState,
+        isTranslationVisible,
+    )
     when {
-        lyrics.isSynced -> SyncedLyrics(store, lyrics, accent)
+        lyrics.isSynced -> SyncedLyrics(
+            store = store,
+            lyrics = lyrics,
+            accent = accent,
+            isRomanizationVisible = isRomanizationVisible,
+            isTranslationVisible = showsTranslation,
+        )
         !lyrics.plainText.isNullOrEmpty() ->
-            PlainLyrics(plain = lyrics.plainText!!, translation = lyrics.plainTranslation)
+            PlainLyrics(
+                plain = lyrics.plainText!!,
+                translation = lyrics.plainTranslation,
+                isTranslationVisible = showsTranslation,
+            )
         lyrics.instrumental -> Instrumental()
         else -> Unavailable(store)
     }
@@ -268,10 +159,15 @@ private fun PanelContent(store: AmphoraStore, lyrics: Lyrics, accent: Color) {
 
 /**
  * Un-synchronised lyrics: the original words, with the English
- * translation underneath once it has been fetched.
+ * translation underneath once it has been fetched — toggleable like
+ * the synced sub-lines.
  */
 @Composable
-private fun PlainLyrics(plain: String, translation: String?) {
+private fun PlainLyrics(
+    plain: String,
+    translation: String?,
+    isTranslationVisible: Boolean,
+) {
     val theme = Theme.tokens()
     Column(
         modifier = Modifier
@@ -286,13 +182,17 @@ private fun PlainLyrics(plain: String, translation: String?) {
             color = secondaryColor(theme),
             lineHeight = 26.sp,
         )
-        if (!translation.isNullOrEmpty()) {
+        AnimatedVisibility(
+            visible = isTranslationVisible && !translation.isNullOrEmpty(),
+            enter = subLineEnter(),
+            exit = subLineExit(),
+        ) {
             androidx.compose.material3.HorizontalDivider(
                 color = secondaryColor(theme).copy(alpha = 0.3f),
                 modifier = Modifier.padding(vertical = 2.dp),
             )
             Text(
-                text = translation,
+                text = translation.orEmpty(),
                 fontSize = 20.sp,
                 color = labelColor(theme),
                 lineHeight = 26.sp,
@@ -306,7 +206,13 @@ private fun PlainLyrics(plain: String, translation: String?) {
  * centred; tapping a line seeks to its start.
  */
 @Composable
-private fun SyncedLyrics(store: AmphoraStore, lyrics: Lyrics, accent: Color) {
+private fun SyncedLyrics(
+    store: AmphoraStore,
+    lyrics: Lyrics,
+    accent: Color,
+    isRomanizationVisible: Boolean,
+    isTranslationVisible: Boolean,
+) {
     val theme = Theme.tokens()
     val haptics = rememberHaptics()
     // The lyrics clock: the interpolated playhead plus the user's
@@ -377,19 +283,30 @@ private fun SyncedLyrics(store: AmphoraStore, lyrics: Lyrics, accent: Color) {
                     // as a reference line, the romanization is the
                     // reading line the user sings along with
                     // (accent-tinted), and the English translation sits
-                    // beneath both.
-                    Text(
-                        text = line.romanization!!,
-                        fontSize = 20.sp,
-                        fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (isActive) accent else accent.copy(alpha = 0.7f),
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    // beneath both. The disc above the panel hides it
+                    // again.
+                    AnimatedVisibility(
+                        visible = isRomanizationVisible,
+                        enter = subLineEnter(),
+                        exit = subLineExit(),
+                    ) {
+                        Text(
+                            text = line.romanization.orEmpty(),
+                            fontSize = 20.sp,
+                            fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (isActive) accent else accent.copy(alpha = 0.7f),
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
-                if (!line.translation.isNullOrEmpty()) {
+                AnimatedVisibility(
+                    visible = isTranslationVisible && !line.translation.isNullOrEmpty(),
+                    enter = subLineEnter(),
+                    exit = subLineExit(),
+                ) {
                     Text(
-                        text = line.translation!!,
+                        text = line.translation.orEmpty(),
                         fontSize = 15.sp,
                         color = secondaryColor(theme).copy(alpha = 0.8f),
                         maxLines = 3,
