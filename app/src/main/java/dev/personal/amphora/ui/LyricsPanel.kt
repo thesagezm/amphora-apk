@@ -53,6 +53,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,6 +64,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -74,6 +76,7 @@ import dev.personal.amphora.store.LyricsTranslationState
 import dev.personal.amphora.support.rememberHaptics
 import kotlinx.coroutines.delay
 import pandoracore.Lyrics
+import pandoracore.LyricLine
 
 @Composable
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
@@ -304,7 +307,8 @@ private fun SyncedLyrics(store: AmphoraStore, lyrics: Lyrics, accent: Color) {
     // The lyrics clock: the interpolated playhead plus the user's
     // timing offset. The offset rides the lyrics only — the audio is
     // never touched (iOS's `LyricClock`).
-    val activeIndexState = rememberActiveLyricLine(store, lyrics)
+    val clock = rememberLyricClock(store)
+    val activeIndexState = rememberActiveLyricLine(clock, lyrics)
     val activeIndex by activeIndexState
     val listState = rememberLazyListState()
 
@@ -347,16 +351,12 @@ private fun SyncedLyrics(store: AmphoraStore, lyrics: Lyrics, accent: Color) {
                     // reading line the user sings along with
                     // (accent-tinted), and the English translation sits
                     // beneath both.
-                    Text(
-                        text = line.text,
-                        fontSize = 15.sp,
-                        color = if (isActive) {
-                            secondaryColor(theme)
-                        } else {
-                            secondaryColor(theme).copy(alpha = 0.6f)
-                        },
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
+                    LineText(
+                        isActive = isActive,
+                        clock = clock,
+                        line = line,
+                        end = nextLineStart(lyrics, index),
+                        color = secondaryColor(theme).copy(alpha = if (isActive) 1f else 0.6f),
                     )
                     Text(
                         text = line.romanization!!,
@@ -380,13 +380,12 @@ private fun SyncedLyrics(store: AmphoraStore, lyrics: Lyrics, accent: Color) {
                         )
                     }
                 } else {
-                    Text(
-                        text = line.text,
-                        fontSize = 20.sp,
-                        fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (isActive) labelColor(theme) else secondaryColor(theme),
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
+                    LineText(
+                        isActive = isActive,
+                        clock = clock,
+                        line = line,
+                        end = nextLineStart(lyrics, index),
+                        color = secondaryColor(theme),
                     )
                     if (!line.translation.isNullOrEmpty()) {
                         Text(
@@ -405,6 +404,60 @@ private fun SyncedLyrics(store: AmphoraStore, lyrics: Lyrics, accent: Color) {
             }
         }
     }
+}
+
+/**
+ * One lyric line. The sung line is BitChord's swept line — the bright
+ * wavefront crossing word by word, unsung text dim beneath; every
+ * other line is static text.
+ */
+@Composable
+private fun LineText(
+    isActive: Boolean,
+    clock: State<Double>,
+    line: LyricLine,
+    end: Double,
+    color: Color,
+) {
+    val theme = Theme.tokens()
+    if (isActive) {
+        SweptLyricLine(
+            clock = clock,
+            text = line.text,
+            words = line.words,
+            start = line.timestamp,
+            end = end,
+            style = TextStyle(
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                color = labelColor(theme),
+            ),
+            color = labelColor(theme),
+        )
+    } else {
+        Text(
+            text = line.text,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Normal,
+            color = color,
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/**
+ * The sweep window's end: the next line's start, or a short hold for a
+ * last line or a repeated timestamp (iOS's rule).
+ */
+internal fun nextLineStart(lyrics: Lyrics, after: Int): Double {
+    val next = after + 1
+    if (next < lyrics.lines.size &&
+        lyrics.lines[next].timestamp > lyrics.lines[after].timestamp
+    ) {
+        return lyrics.lines[next].timestamp
+    }
+    return lyrics.lines[after].timestamp + 4
 }
 
 @Composable

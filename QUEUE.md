@@ -15,7 +15,7 @@ before porting any view).
 ## Current Milestone
 
 **A9** — robustness & parity pass (session-expiry soak, offline states,
-accessibility, output switching, device demo checklist). **A9.1–A9.20
+accessibility, output switching, device demo checklist). **A9.1–A9.21
 landed (2026-12-14): the playback-command fix + the silence-proofing
 + the diagnostics playback line + the gate's regression test + the
 engine-recovery path + the playback-surface accessibility pass + the
@@ -53,8 +53,9 @@ mesh (the iOS `MeshBackdrop`), the cover flies from the mini player
 into the full player and back (the iOS `ArtworkFlight`), and the
 preferences file — which the app had never actually written — now
 survives a restart. The Settings "Player" section (the flight's
-switch) has landed too; the device demo checklist is the last piece,
-and it is the user's to run.
+switch) has landed too, and the sung line is now *swept* — BitChord's
+wavefront crossing it word by word (the iOS `SweptLyricLine`). The
+device demo checklist is the last piece, and it is the user's to run.
 
 ## Queue (pending, in order)
 
@@ -172,6 +173,26 @@ and it is the user's to run.
   `Amphora/UI/*` for every view's design).
 
 ## Log
+
+- 2026-12-15 — **A9.21 landed — the sung line is swept (the iOS
+  `SweptLyricLine`)**: BitChord's lyric line is not static text — a
+  bright wavefront crosses it word by word, the unsung words stay dim
+  beneath, and the crossing word glows and swells as the front passes
+  through it. The Android port had plain text. Ported: the swept line
+  (the three copies — dim, glow, bright — the per-letter rendering
+  while the front is inside a word, the 7% swell, the comet-like glow,
+  the word's 2 dp lift as it is sung, the line's own accessibility
+  label), the word flow (words wrap, each word keeps its own bounds,
+  6 dp between words and rows) and the sweep window (the next line's
+  start, or a four-second hold for the last line). The word math stays
+  in the core (`LyricSweep`) — the port adds only the UI's own curves,
+  which are unit-tested (9 new tests). Port deltas: SwiftUI's
+  `WordFlow` becomes Compose's `FlowRow`, SwiftUI's `.blur(5)` becomes
+  `Modifier.blur` (a real blur needs Android 12; below it the glow is
+  drawn without the blur), and the clock is the app's interpolated
+  `LyricClock` — published as a state now, so the panel's highlight and
+  the sweep ride one clock, and only the active line recomposes as it
+  moves. `:app` is 49 tests.
 
 - 2026-12-15 — **A9.20 landed — the Settings "Player" section (iOS
   `SettingsView`)**: iOS puts an "Artwork Flight" switch in a Player
