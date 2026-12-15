@@ -4,9 +4,9 @@
 //
 //  Port of Amphora/UI/SettingsView.swift — the Settings tab. Everything
 //  the app exposes lives here: Appearance (background theme + accent),
-//  Last.fm scrobbling, diagnostics, about & acknowledgements, and
-//  signing out. The scrobble engine lives in `Scrobbler`; this view
-//  dispatches intents only.
+//  Player (the artwork flight), Last.fm scrobbling, diagnostics, about
+//  & acknowledgements, and signing out. The scrobble engine lives in
+//  `Scrobbler`; this view dispatches intents only.
 //
 //  Port deltas (documented per AGENTS.md):
 //  - The NavigationStack pushes (DiagnosticsView / AboutView) become a
@@ -20,7 +20,8 @@
 //    History, photo.stack → PhotoLibrary, stethoscope → BugReport,
 //    wrench.and.screwdriver → Build, questionmark.circle → Help,
 //    info.circle → Info, rectangle…and.arrow.right → Logout,
-//    safari → Language, dot.radiowaves → NetworkCheck).
+//    safari → Language, dot.radiowaves → NetworkCheck, music.note →
+//    MusicNote).
 //  - `Link` → LocalUriHandler.openUri.
 //
 
@@ -56,6 +57,7 @@ import androidx.compose.material.icons.rounded.Help
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Language
+import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.NetworkCheck
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PhotoLibrary
@@ -146,6 +148,19 @@ fun SettingsView(store: AmphoraStore) {
                             SectionFooter(
                                 "Applies everywhere immediately. " +
                                     "Gradients follow the accent you pick.",
+                            )
+                        }
+                        item(key = "player-header") {
+                            SectionHeader("Player", Icons.Rounded.MusicNote)
+                        }
+                        item(key = "player") {
+                            PlayerSection(store)
+                        }
+                        item(key = "player-footer") {
+                            SectionFooter(
+                                "The cover flies from the mini player into the full " +
+                                    "player, and back to the pill when it closes. " +
+                                    "With it off, the cover simply appears in place.",
                             )
                         }
                         item(key = "lastfm-header") {
@@ -452,6 +467,47 @@ private fun AccentSwatch(
                 contentDescription = null,
                 tint = accent.palette.glyph,
                 modifier = Modifier.size(12.dp),
+            )
+        }
+    }
+}
+
+// MARK: Player
+
+/**
+ * The Player section — the artwork flight's switch.
+ *
+ * The flight is motion, and it is the one thing in the player that
+ * cannot be judged without seeing it — so the switch is the honest
+ * answer to that: if the flight does not read well on the device, it
+ * goes away without a new build (iOS's rule, unchanged).
+ */
+@Composable
+private fun PlayerSection(store: AmphoraStore) {
+    val theme = Theme.tokens()
+
+    Column {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .amphoraCardRow(theme),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Artwork Flight",
+                fontSize = 16.sp,
+                color = labelColor(theme),
+                modifier = Modifier.weight(1f),
+            )
+            Switch(
+                checked = store.artworkFlightEnabled,
+                onCheckedChange = { enabled ->
+                    store.send(AmphoraStore.Intent.SetArtworkFlightEnabled(enabled))
+                },
+                colors = SwitchDefaults.colors(
+                    checkedTrackColor = theme.accent,
+                    checkedThumbColor = theme.accentGlyph,
+                ),
             )
         }
     }

@@ -14,6 +14,7 @@ package dev.personal.amphora.persistence
 import java.io.File
 import java.nio.file.Files
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -65,5 +66,36 @@ class PreferencesStoreTest {
         File(directory, PreferencesStore.fileName).writeText("{ not json")
         val loaded = store.load()
         assertEquals(null, loaded.lastStationId)
+    }
+
+    @Test
+    fun aFreshFileHasNoFlightPreference() {
+        // No preference means the flight is on — the behaviour before
+        // the switch existed.
+        assertNull(store.load().artworkFlightEnabled)
+    }
+
+    @Test
+    fun onIsStoredAsNoPreference() {
+        assertNull(artworkFlightPreference(enabled = true))
+    }
+
+    @Test
+    fun offIsStoredAsFalse() {
+        assertEquals(false, artworkFlightPreference(enabled = false))
+    }
+
+    @Test
+    fun theFlightSurvivesARestart() {
+        store.save(store.load().copy(artworkFlightEnabled = false))
+        // A new store reads the same file — the switch is remembered.
+        assertEquals(false, PreferencesStore(directory).load().artworkFlightEnabled)
+    }
+
+    @Test
+    fun turningItBackOnClearsTheStoredPreference() {
+        store.save(store.load().copy(artworkFlightEnabled = false))
+        store.save(store.load().copy(artworkFlightEnabled = artworkFlightPreference(true)))
+        assertNull(PreferencesStore(directory).load().artworkFlightEnabled)
     }
 }

@@ -398,6 +398,7 @@ fun NowPlayingView(
                         // `dismissPlayer`).
                         val controller = flightController
                         val canFlyBack = controller != null &&
+                            controller.coordinator.enabled &&
                             controller.state == CoverFlightState.Settled &&
                             !isShowingLyrics &&
                             !isShowingQueue &&

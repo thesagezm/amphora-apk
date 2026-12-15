@@ -22,6 +22,7 @@ import dev.personal.amphora.AmphoraContextProvider
 import dev.personal.amphora.persistence.HistoryStore
 import dev.personal.amphora.persistence.Preferences
 import dev.personal.amphora.persistence.PreferencesStore
+import dev.personal.amphora.persistence.artworkFlightPreference
 import dev.personal.amphora.pandora.CookieCsrfProvider
 import dev.personal.amphora.pandora.KeystoreSessionStore
 import dev.personal.amphora.pandora.OkHttpGetTransport
@@ -459,6 +460,16 @@ class AmphoraStore {
         lyricsOffset = value.coerceIn(-5.0, 5.0)
     }
 
+    /**
+     * Whether the mini player's cover flies into the full player (and
+     * back). The flight is motion, and it is the one thing in the
+     * player that cannot be judged without seeing it — so the user can
+     * turn it off. A missing preference means "on" (the behaviour
+     * before the switch existed) — iOS's rule, unchanged.
+     */
+    val artworkFlightEnabled: Boolean
+        get() = preferences.artworkFlightEnabled ?: true
+
     /** Per-`trackToken` lyrics cache — "not found" is cached too, so
      *  repeat listens never re-hit the service. Main-dispatcher only. */
     private val lyricsCache = mutableMapOf<String, Lyrics>()
@@ -527,6 +538,14 @@ class AmphoraStore {
                 // written once per gesture (the slider's drag-end).
                 setLyricsOffsetLive(intent.offset)
                 updatePreferences { it.copy(lyricsOffset = intent.offset) }
+            }
+            is Intent.SetArtworkFlightEnabled -> {
+                // The flight's switch. "On" is stored as "no preference"
+                // (the optional-on-purpose pattern: the default is the
+                // flight being on), so the file stays clean.
+                updatePreferences {
+                    it.copy(artworkFlightEnabled = artworkFlightPreference(intent.enabled))
+                }
             }
             is Intent.RateCurrentTrack ->
                 launchIntent { rateCurrentTrack(intent.rating) }
@@ -635,6 +654,10 @@ class AmphoraStore {
         /** The lyrics timing offset in seconds (-5...5) — the port of
          *  iOS's `setLyricsOffset`. */
         data class SetLyricsOffset(val offset: Double) : Intent()
+        /** The artwork flight's switch (iOS's `setArtworkFlightEnabled`)
+         *  — the one thing in the player that cannot be judged without
+         *  seeing it. */
+        data class SetArtworkFlightEnabled(val enabled: Boolean) : Intent()
         data class RateCurrentTrack(val rating: FeedbackRating) : Intent()
         data object RemoveCurrentRating : Intent()
         data class SetSleepTimer(val timer: SleepTimer) : Intent()

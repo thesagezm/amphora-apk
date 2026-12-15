@@ -96,7 +96,22 @@ data class Preferences(
      * purpose: a missing key means no offset.
      */
     val lyricsOffset: Double? = null,
+    /**
+     * Whether the mini player's cover flies into the full player (and
+     * back). Optional on purpose: `null` means "yes" — the behaviour
+     * before the switch existed — so a file written by an older build
+     * still flies.
+     */
+    val artworkFlightEnabled: Boolean? = null,
 )
+
+/**
+ * The artwork flight's stored form (iOS's rule, unchanged): "on" is
+ * stored as "no preference" — the default *is* the flight being on —
+ * and "off" is stored as `false`. So the file stays clean and a file
+ * written before the switch existed still flies.
+ */
+fun artworkFlightPreference(enabled: Boolean): Boolean? = if (enabled) null else false
 
 /** Reads and writes [Preferences] as JSON in app-private storage. */
 class PreferencesStore(directory: File? = null) {

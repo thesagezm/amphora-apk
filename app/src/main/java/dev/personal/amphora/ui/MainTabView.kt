@@ -46,6 +46,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -78,6 +79,13 @@ fun MainTabView(store: AmphoraStore) {
     // pill when the player closes. Both covers are measured in screen
     // coordinates, so the two windows can be compared.
     val flight = remember { ArtworkFlightCoordinator() }
+
+    // The flight's switch (iOS's `store.artworkFlightEnabled`): with it
+    // off, the cover simply appears in place.
+    val artworkFlightEnabled = store.artworkFlightEnabled
+    LaunchedEffect(artworkFlightEnabled) {
+        flight.enabled = artworkFlightEnabled
+    }
 
     Column(
         modifier = Modifier
