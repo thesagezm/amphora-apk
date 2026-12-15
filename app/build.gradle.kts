@@ -2,6 +2,10 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
+    // The app's own @Serializable classes (the preferences file) need
+    // the compiler plugin to get a generated serializer — without it
+    // every save fails at runtime and is silently swallowed.
+    alias(libs.plugins.kotlin.serialization)
 }
 
 android {

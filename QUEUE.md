@@ -15,7 +15,7 @@ before porting any view).
 ## Current Milestone
 
 **A9** — robustness & parity pass (session-expiry soak, offline states,
-accessibility, output switching, device demo checklist). **A9.1–A9.19a
+accessibility, output switching, device demo checklist). **A9.1–A9.19b
 landed (2026-12-14): the playback-command fix + the silence-proofing
 + the diagnostics playback line + the gate's regression test + the
 engine-recovery path + the playback-surface accessibility pass + the
@@ -49,13 +49,16 @@ or late (the iOS offset sheet: ±5 s in 0.1 s steps, remembered across
 launches, riding the lyrics clock only — the audio is never touched),
 the sung line rides above the scrubber on an interpolated clock (the
 iOS lyric strip + `LyricClock`), the player sits in an artwork-driven
-mesh (the iOS `MeshBackdrop`), and the cover flies from the mini player
-into the full player and back (the iOS `ArtworkFlight`), and the device
-demo checklist is the last piece, and it is the user's to run.
+mesh (the iOS `MeshBackdrop`), the cover flies from the mini player
+into the full player and back (the iOS `ArtworkFlight`), and the
+preferences file — which the app had never actually written — now
+survives a restart. The Settings "Player" section (the flight's
+switch) and the device demo checklist are the last pieces, and the
+checklist is the user's to run.
 
 ## Queue (pending, in order)
 
-- **A9.19b — the Settings "Player" section (iOS `SettingsView`)**: iOS
+- **A9.20 — the Settings "Player" section (iOS `SettingsView`)**: iOS
   puts an "Artwork Flight" switch in a Player section (between
   Appearance and Last.fm), with the footer "The cover flies from the
   mini player into the full player, and back to the pill when it
@@ -175,6 +178,23 @@ demo checklist is the last piece, and it is the user's to run.
   `Amphora/UI/*` for every view's design).
 
 ## Log
+
+- 2026-12-15 — **A9.19b landed — the preferences file was never
+  written**: the `:app` module applied the Kotlin Android plugin but
+  not the kotlinx-serialization *compiler* plugin, so the app's own
+  `@Serializable` classes had no generated serializer: every
+  `PreferencesStore.save()` threw `SerializationException` and was
+  swallowed by the store's best-effort catch. The preferences file was
+  never written at all — the station order, the last station, the
+  sleep timer, the scrobble switches and rules, the radio favorites /
+  recents / custom stations, the playback volume, the playback speed
+  and the lyrics offset all silently forgot themselves on every
+  launch. (The history file was fine — `PlayHistory` lives in
+  `:core`, which has the plugin.) Fixed: the plugin is applied to
+  `:app` (the same alias `:core` already uses — no new dependency),
+  and the preferences file's contract is now covered by unit tests
+  (a save must come back on the next load, the file must exist, a
+  corrupt file must fall back to the defaults). `:app` is 36 tests.
 
 - 2026-12-15 — **A9.19a landed — the cover flies (the iOS
   `ArtworkFlight`)**: iOS flies the album cover from the mini player
