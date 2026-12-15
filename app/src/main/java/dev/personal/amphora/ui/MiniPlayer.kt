@@ -50,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -63,7 +64,11 @@ import dev.personal.amphora.support.rememberHaptics
 import pandoracore.isRadio
 
 @Composable
-fun MiniPlayer(store: AmphoraStore, onOpen: () -> Unit) {
+fun MiniPlayer(
+    store: AmphoraStore,
+    flight: ArtworkFlightCoordinator? = null,
+    onOpen: () -> Unit,
+) {
     val theme = Theme.tokens()
     val haptics = rememberHaptics()
     val track by store.player.currentTrack.collectAsState()
@@ -119,19 +124,33 @@ fun MiniPlayer(store: AmphoraStore, onOpen: () -> Unit) {
                     // favicon, which is usually a 16×16 icon or missing
                     // entirely. The generated station tile covers both
                     // cases.
+                    //
+                    // The cover reports its place on screen: it is the
+                    // artwork flight's origin (iOS's `WindowFrameProbe`).
+                    val coverModifier = Modifier
+                        .size(44.dp)
+                        .let { base ->
+                            if (flight == null) {
+                                base
+                            } else {
+                                base.onGloballyPositioned { coordinates ->
+                                    flight.reportMiniCover(coordinates.screenRect())
+                                }
+                            }
+                        }
                     if (current?.isRadio == true) {
                         RadioStationArtwork(
                             stationName = current.title,
                             faviconURL = current.artworkUrl,
                             cornerRadius = Theme.radiusS + 2.dp,
                             minimumArtworkPixels = 64,
-                            modifier = Modifier.size(44.dp),
+                            modifier = coverModifier,
                         )
                     } else {
                         CachedArtwork(
                             urlString = current?.artworkUrl,
                             cornerRadius = Theme.radiusS + 2.dp,
-                            modifier = Modifier.size(44.dp),
+                            modifier = coverModifier,
                         )
                     }
                     Column {

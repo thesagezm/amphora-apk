@@ -34,6 +34,7 @@
 
 package dev.personal.amphora.ui
 
+import android.provider.Settings
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.EaseInOut
 import androidx.compose.animation.core.RepeatMode
@@ -86,11 +87,14 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -98,6 +102,9 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -109,12 +116,17 @@ import dev.personal.amphora.store.AmphoraStore
 import dev.personal.amphora.store.ArtworkThemeController
 import dev.personal.amphora.support.TimeFormat
 import dev.personal.amphora.support.rememberHaptics
+import kotlinx.coroutines.launch
 import pandoracore.Track
 import pandoracore.isRadio
 
 @Composable
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-fun NowPlayingView(store: AmphoraStore, onDismiss: () -> Unit) {
+fun NowPlayingView(
+    store: AmphoraStore,
+    flight: ArtworkFlightCoordinator? = null,
+    onDismiss: () -> Unit,
+) {
     val theme = Theme.tokens()
     val haptics = rememberHaptics()
     val palette = ArtworkThemeController.colors
@@ -150,6 +162,47 @@ fun NowPlayingView(store: AmphoraStore, onDismiss: () -> Unit) {
     // has been identified; its lyrics are looked up like any song's.
     val showsLyricsToggle = !isRadioStream ||
         radioIdentification == dev.personal.amphora.store.RadioIdentification.identified
+
+    // The artwork flight (iOS's `prepareCoverFlight`): the cover waits
+    // (hidden) until this player's own place on screen is known; then
+    // it flies in from the mini player's cover.
+    val flightController = remember(flight) { flight?.let { CoverFlightController(it) } }
+    val scope = rememberCoroutineScope()
+    val reduceMotion = rememberReduceMotion()
+
+    LaunchedEffect(flightController, isRadioStream) {
+        val controller = flightController ?: return@LaunchedEffect
+        // A radio stream's cover is not shared between the two hosts —
+        // the pill shows the station tile, the player may show the
+        // identified song's cover — so there is nothing to fly. Reduce
+        // Motion is the same: the flight is motion, and motion is
+        // exactly what the user asked not to have.
+        if (isRadioStream || !controller.coordinator.enabled || reduceMotion) {
+            controller.settleWithoutFlight()
+            return@LaunchedEffect
+        }
+        // Wait for this cover's place to stop moving — the sheet is
+        // still rising — and then fly. The wait is bounded: if the
+        // place never arrives, the plain cover shows anyway.
+        var previous: ScreenRect? = null
+        var stableFrames = 0
+        for (frame in 0 until 60) {
+            withFrameNanos { }
+            val current = controller.coordinator.playerCover
+            if (current != null && current == previous) {
+                stableFrames++
+            } else {
+                stableFrames = 0
+            }
+            previous = current
+            // The sheet needs a moment to start rising; the cover's
+            // place must be read *after* that, never before.
+            if (frame >= 15 && stableFrames >= 3) break
+        }
+        if (!controller.flyIn()) {
+            controller.settleWithoutFlight()
+        }
+    }
 
     Box(
         modifier = Modifier.fillMaxSize(),
@@ -338,7 +391,26 @@ fun NowPlayingView(store: AmphoraStore, onDismiss: () -> Unit) {
                 // iOS `PlayerDock`), so the toolbar stays ellipsis +
                 // Done — the way iOS's does.
                 TextButton(
-                    onClick = onDismiss,
+                    onClick = {
+                        // "Done": the cover flies back to the mini
+                        // player before the sheet goes away, so it lands
+                        // exactly where the pill's cover is (iOS's
+                        // `dismissPlayer`).
+                        val controller = flightController
+                        val canFlyBack = controller != null &&
+                            controller.state == CoverFlightState.Settled &&
+                            !isShowingLyrics &&
+                            !isShowingQueue &&
+                            controller.originFrame?.isUsable == true
+                        if (canFlyBack) {
+                            scope.launch {
+                                controller.flyBack()
+                                onDismiss()
+                            }
+                        } else {
+                            onDismiss()
+                        }
+                    },
                     modifier = Modifier.padding(end = 4.dp),
                 ) {
                     Text("Done", color = theme.accentText)
@@ -423,7 +495,7 @@ fun NowPlayingView(store: AmphoraStore, onDismiss: () -> Unit) {
                             modifier = Modifier.padding(horizontal = 20.dp),
                         )
                     } else {
-                        Artwork(store, current)
+                        Artwork(store, current, flightController)
                     }
                     TrackHeader(store, current)
                     // "Car Audio" — where the audio is actually going,
@@ -545,6 +617,29 @@ fun NowPlayingView(store: AmphoraStore, onDismiss: () -> Unit) {
     }
 }
 
+/**
+ * Android's "Remove animations" — the port of iOS's Reduce Motion.
+ *
+ * The flight is motion, and motion is exactly what the user asked not
+ * to have, so with the animations turned off the cover simply appears
+ * in place.
+ */
+@Composable
+private fun rememberReduceMotion(): Boolean {
+    val context = LocalContext.current
+    return remember(context) {
+        try {
+            Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f,
+            ) == 0f
+        } catch (_: Exception) {
+            false
+        }
+    }
+}
+
 /** The rates iOS offers, in order — the same seven steps. */
 private val PLAYBACK_RATES = dev.personal.amphora.player.PlaybackSpeed.rates
 
@@ -620,12 +715,40 @@ private fun PlaybackSpeedSheet(
  *  the tile, so the tile wins unless the station really has a big
  *  logo). */
 @Composable
-private fun Artwork(store: AmphoraStore, track: Track) {
+private fun Artwork(
+    store: AmphoraStore,
+    track: Track,
+    flight: CoverFlightController?,
+) {
     val palette = ArtworkThemeController.colors
+    val density = LocalDensity.current
+    // The flight's transform: where the cover sits and how big it is,
+    // relative to its own place in the player.
+    val transform = flight?.transform ?: CoverFlightTransform()
+    // The corner radius the cover wears at this point of the flight:
+    // the pill's radius at the start, the player's at the end, and the
+    // cover's own radius is divided by the flight's scale — the
+    // rendered radius is then the one the pill and the player use, at
+    // every point of the flight.
+    val pillRadius = with(density) { (Theme.radiusS + 2.dp).toPx() }
+    val fullRadius = with(density) { Theme.radiusArtwork.toPx() }
+    val cornerRadius = with(density) {
+        (flight?.cornerRadius(pillRadius, fullRadius) ?: fullRadius).toDp()
+    }
     val framed: Modifier = Modifier
         .fillMaxWidth()
         .padding(horizontal = 28.dp)
         .aspectRatio(1f)
+        // The flight rides outside the sleeve's transforms, so the two
+        // never fight over the cover's size. The layer is outside the
+        // shadows on purpose: the shadow travels with the cover.
+        .graphicsLayer {
+            scaleX = transform.scale
+            scaleY = transform.scale
+            translationX = transform.dx
+            translationY = transform.dy
+            alpha = flight?.opacity ?: 1f
+        }
         .shadow(
             elevation = 24.dp,
             shape = RoundedCornerShape(Theme.radiusArtwork),
@@ -638,19 +761,31 @@ private fun Artwork(store: AmphoraStore, track: Track) {
             ambientColor = palette.accent.asColor().copy(alpha = 0.18f),
             spotColor = palette.accent.asColor().copy(alpha = 0.18f),
         )
+        // The probe that reports this cover's place on screen: the
+        // flight measures the mini player's cover and this one in the
+        // same space (screen coordinates), so the two can be compared.
+        .then(
+            if (flight == null) {
+                Modifier
+            } else {
+                Modifier.onGloballyPositioned { coordinates ->
+                    flight.coordinator.reportPlayerCover(coordinates.screenRect())
+                }
+            },
+        )
     if (track.isRadio) {
         val songArtwork = store.radioSongArtwork
         if (songArtwork != null) {
             CachedArtwork(
                 urlString = songArtwork.largeArtworkURL,
-                cornerRadius = Theme.radiusArtwork,
+                cornerRadius = cornerRadius,
                 modifier = framed,
             )
         } else {
             RadioStationArtwork(
                 stationName = track.title,
                 faviconURL = track.artworkUrl,
-                cornerRadius = Theme.radiusArtwork,
+                cornerRadius = cornerRadius,
                 minimumArtworkPixels = 200,
                 modifier = framed,
             )
@@ -658,7 +793,7 @@ private fun Artwork(store: AmphoraStore, track: Track) {
     } else {
         CachedArtwork(
             urlString = track.artworkUrl,
-            cornerRadius = Theme.radiusArtwork,
+            cornerRadius = cornerRadius,
             modifier = framed,
         )
     }

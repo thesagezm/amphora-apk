@@ -50,6 +50,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -72,6 +73,11 @@ fun MainTabView(store: AmphoraStore) {
     // The mini-player slot: empty until something plays (the port of
     // MiniPlayerInset's `if store.player.currentTrack != nil`).
     val currentTrack by store.player.currentTrack.collectAsState()
+    // The artwork flight (iOS's `ArtworkFlightCoordinator`): the cover
+    // flies from the mini player into the full player, and back to the
+    // pill when the player closes. Both covers are measured in screen
+    // coordinates, so the two windows can be compared.
+    val flight = remember { ArtworkFlightCoordinator() }
 
     Column(
         modifier = Modifier
@@ -86,7 +92,16 @@ fun MainTabView(store: AmphoraStore) {
             }
         }
         if (currentTrack != null) {
-            MiniPlayer(store = store, onOpen = { isShowingNowPlaying = true })
+            MiniPlayer(
+                store = store,
+                flight = flight,
+                onOpen = {
+                    // Freeze the pill's cover as the flight's origin:
+                    // the flight starts from where the cover is now.
+                    flight.captureOrigin()
+                    isShowingNowPlaying = true
+                },
+            )
         }
         NavigationBar(containerColor = theme.surface) {
             val secondary = if (theme.isLight) Color(0xFF5B5570) else Color(0xFF9B94B4)
@@ -128,7 +143,11 @@ fun MainTabView(store: AmphoraStore) {
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = Color.Transparent,
         ) {
-            NowPlayingView(store = store, onDismiss = { isShowingNowPlaying = false })
+            NowPlayingView(
+                store = store,
+                flight = flight,
+                onDismiss = { isShowingNowPlaying = false },
+            )
         }
     }
 }
