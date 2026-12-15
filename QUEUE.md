@@ -15,7 +15,7 @@ before porting any view).
 ## Current Milestone
 
 **A9** — robustness & parity pass (session-expiry soak, offline states,
-accessibility, output switching, device demo checklist). **A9.1–A9.21
+accessibility, output switching, device demo checklist). **A9.1–A9.22
 landed (2026-12-14): the playback-command fix + the silence-proofing
 + the diagnostics playback line + the gate's regression test + the
 engine-recovery path + the playback-surface accessibility pass + the
@@ -54,8 +54,9 @@ into the full player and back (the iOS `ArtworkFlight`), and the
 preferences file — which the app had never actually written — now
 survives a restart. The Settings "Player" section (the flight's
 switch) has landed too, and the sung line is now *swept* — BitChord's
-wavefront crossing it word by word (the iOS `SweptLyricLine`). The
-device demo checklist is the last piece, and it is the user's to run.
+wavefront crossing it word by word (the iOS `SweptLyricLine`), with
+the lines around it falling off in opacity and blur. The device demo
+checklist is the last piece, and it is the user's to run.
 
 ## Queue (pending, in order)
 
@@ -173,6 +174,20 @@ device demo checklist is the last piece, and it is the user's to run.
   `Amphora/UI/*` for every view's design).
 
 ## Log
+
+- 2026-12-15 — **A9.22 landed — the lines fall away from the sung one
+  (the iOS `LyricsPanel` falloff)**: BitChord's lyric panel does not
+  show every line at the same weight — the lines around the sung one
+  dim and soften, so the eye lands on the line being sung, and the
+  effect is static per row (a distant row renders once and never
+  again until its distance changes). The Android port drew every line
+  in one flat tone. Ported: the falloff table (the alphas 1 / 0.8 /
+  0.7 / 0.58 / 0.46 / 0.35 by distance, the blurs 0 / 1 / 1 / 1.7 /
+  2.4 / 0 — the blur lives in the near field only and vanishes
+  beyond it), the row's own colour now the primary one (iOS's rule:
+  the falloff's opacity *is* the dimming), the translation's own
+  0.8 secondary, and the romanization's accent reading line. The
+  table is unit-tested (5 new tests). `:app` is 54 tests.
 
 - 2026-12-15 — **A9.21 landed — the sung line is swept (the iOS
   `SweptLyricLine`)**: BitChord's lyric line is not static text — a

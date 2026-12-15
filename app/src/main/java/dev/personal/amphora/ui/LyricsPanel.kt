@@ -3,7 +3,9 @@
 //  app
 //
 //  Port of Amphora/UI/LyricsPanel.swift — lyrics in the full player.
-//  Synchronised lines scroll with playback and seek on tap; plain
+//  Synchronised lines scroll with playback and seek on tap; the sung
+//  line is BitChord's swept line (the wavefront crossing word by
+//  word) and the lines around it fall off in opacity and blur; plain
 //  lyrics scroll freely; the unavailable case offers a retry. All
 //  state comes from `AmphoraStore` — the view holds no fetching or
 //  business logic.
@@ -60,7 +62,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
@@ -77,6 +81,7 @@ import dev.personal.amphora.support.rememberHaptics
 import kotlinx.coroutines.delay
 import pandoracore.Lyrics
 import pandoracore.LyricLine
+import kotlin.math.abs
 
 @Composable
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
@@ -333,9 +338,23 @@ private fun SyncedLyrics(store: AmphoraStore, lyrics: Lyrics, accent: Color) {
     ) {
         itemsIndexed(lyrics.lines, key = { _, line -> line.id }) { index, line ->
             val isActive = index == activeIndex
+            // BitChord's falloff from the sung line — static per row,
+            // so a distant line renders once and never again until the
+            // distance changes. Alphas and blurs from the iOS table.
+            val distance = activeIndex?.let { abs(it - index) }
+            val falloffAlpha = LyricFalloff.alpha(distance, isActive)
+            val falloffBlur = LyricFalloff.blur(distance, isActive)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .graphicsLayer { alpha = falloffAlpha }
+                    .then(
+                        if (falloffBlur > 0f) {
+                            Modifier.blur(falloffBlur.dp)
+                        } else {
+                            Modifier
+                        },
+                    )
                     .clickable {
                         haptics.light()
                         store.player.seek(to = line.timestamp)
@@ -345,19 +364,20 @@ private fun SyncedLyrics(store: AmphoraStore, lyrics: Lyrics, accent: Color) {
                     },
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
+                // The original line: the swept line while it is sung,
+                // static text otherwise.
+                LineText(
+                    isActive = isActive,
+                    clock = clock,
+                    line = line,
+                    end = nextLineStart(lyrics, index),
+                )
                 if (!line.romanization.isNullOrEmpty()) {
                     // Non-Latin-script lyrics: the original script stays
                     // as a reference line, the romanization is the
                     // reading line the user sings along with
                     // (accent-tinted), and the English translation sits
                     // beneath both.
-                    LineText(
-                        isActive = isActive,
-                        clock = clock,
-                        line = line,
-                        end = nextLineStart(lyrics, index),
-                        color = secondaryColor(theme).copy(alpha = if (isActive) 1f else 0.6f),
-                    )
                     Text(
                         text = line.romanization!!,
                         fontSize = 20.sp,
@@ -366,43 +386,48 @@ private fun SyncedLyrics(store: AmphoraStore, lyrics: Lyrics, accent: Color) {
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    if (!line.translation.isNullOrEmpty()) {
-                        Text(
-                            text = line.translation!!,
-                            fontSize = 15.sp,
-                            color = if (isActive) {
-                                secondaryColor(theme)
-                            } else {
-                                secondaryColor(theme).copy(alpha = 0.6f)
-                            },
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                } else {
-                    LineText(
-                        isActive = isActive,
-                        clock = clock,
-                        line = line,
-                        end = nextLineStart(lyrics, index),
-                        color = secondaryColor(theme),
+                }
+                if (!line.translation.isNullOrEmpty()) {
+                    Text(
+                        text = line.translation!!,
+                        fontSize = 15.sp,
+                        color = secondaryColor(theme).copy(alpha = 0.8f),
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    if (!line.translation.isNullOrEmpty()) {
-                        Text(
-                            text = line.translation!!,
-                            fontSize = 15.sp,
-                            color = if (isActive) {
-                                secondaryColor(theme)
-                            } else {
-                                secondaryColor(theme).copy(alpha = 0.6f)
-                            },
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
                 }
             }
         }
+    }
+}
+
+/**
+ * BitChord's falloff from the sung line: the lines around it dim and
+ * soften, so the eye lands on the line being sung.
+ *
+ * Pure, so it is testable without a device.
+ */
+object LyricFalloff {
+
+    /** The row's opacity at its distance from the sung line. */
+    fun alpha(distance: Int?, isActive: Boolean): Float = when {
+        isActive -> 1f
+        distance == 1 -> 0.8f
+        distance == 2 -> 0.7f
+        distance == 3 -> 0.58f
+        distance == 4 -> 0.46f
+        // Far away (or no sung line at all): the plain resting dim.
+        else -> 0.35f
+    }
+
+    /** The row's blur radius at its distance from the sung line. */
+    fun blur(distance: Int?, isActive: Boolean): Float = when {
+        isActive -> 0f
+        distance == 1 || distance == 2 -> 1f
+        distance == 3 -> 1.7f
+        distance == 4 -> 2.4f
+        // Far away: sharp again — the blur only lives in the near field.
+        else -> 0f
     }
 }
 
@@ -417,7 +442,6 @@ private fun LineText(
     clock: State<Double>,
     line: LyricLine,
     end: Double,
-    color: Color,
 ) {
     val theme = Theme.tokens()
     if (isActive) {
@@ -439,7 +463,7 @@ private fun LineText(
             text = line.text,
             fontSize = 20.sp,
             fontWeight = FontWeight.Normal,
-            color = color,
+            color = labelColor(theme),
             maxLines = 3,
             overflow = TextOverflow.Ellipsis,
         )
