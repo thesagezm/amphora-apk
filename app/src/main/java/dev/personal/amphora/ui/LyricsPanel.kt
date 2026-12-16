@@ -31,16 +31,20 @@
 package dev.personal.amphora.ui
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -67,6 +71,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
@@ -242,6 +247,16 @@ private fun SyncedLyrics(
     val leadIndexState = rememberLeadLyricLine(clock, lyrics)
     val leadIndex by leadIndexState
     val listState = rememberLazyListState()
+    // The rows: the lines of words, with the long instrumental gaps
+    // between them drawn as their own rows (iOS's `lyricElements`).
+    val elements = remember(lyrics) { LyricElements.elements(lyrics) }
+    // The list's rows are not the song's lines — a gap takes a row of
+    // its own — so the scroll needs the mapping between them.
+    val rowOfLine = remember(elements) {
+        elements.mapIndexedNotNull { row, element ->
+            (element as? LyricElement.Line)?.let { it.index to row }
+        }.toMap()
+    }
     val scope = rememberCoroutineScope()
     // Drag-to-browse: the auto-scroll stands down while the reader is
     // in control.
@@ -255,7 +270,8 @@ private fun SyncedLyrics(
     LaunchedEffect(leadIndex) {
         if (isBrowsing) return@LaunchedEffect
         val index = leadIndex ?: return@LaunchedEffect
-        listState.animateScrollToCentered(index)
+        val row = rowOfLine[index] ?: return@LaunchedEffect
+        listState.animateScrollToCentered(row)
     }
     // Drag-to-browse: the auto-scroll pauses while the reader is in
     // control and resumes — snapping back to the live line — five
@@ -271,8 +287,9 @@ private fun SyncedLyrics(
                 delay(LyricScroll.RESUME_AFTER_MS)
                 isBrowsing = false
                 val live = activeIndexState.value
-                if (live != null) {
-                    listState.animateScrollToCentered(live)
+                val row = live?.let { rowOfLine[it] }
+                if (row != null) {
+                    listState.animateScrollToCentered(row)
                 }
             }
         }
@@ -282,8 +299,9 @@ private fun SyncedLyrics(
         // lets the list lay out first.
         delay(150)
         val index = activeIndexState.value
-        if (index != null) {
-            listState.scrollToItem(index)
+        val row = index?.let { rowOfLine[it] }
+        if (row != null) {
+            listState.scrollToItem(row)
         }
     }
 
@@ -293,83 +311,151 @@ private fun SyncedLyrics(
         contentPadding = PaddingValues(horizontal = 28.dp, vertical = 100.dp),
         verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        itemsIndexed(lyrics.lines, key = { _, line -> line.id }) { index, line ->
-            val isActive = index == activeIndex
-            // BitChord's falloff from the sung line — static per row,
-            // so a distant line renders once and never again until the
-            // distance changes. Alphas and blurs from the iOS table.
-            val distance = activeIndex?.let { abs(it - index) }
-            val falloffAlpha = LyricFalloff.alpha(distance, isActive)
-            val falloffBlur = LyricFalloff.blur(distance, isActive)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .graphicsLayer { alpha = falloffAlpha }
-                    .then(
-                        if (falloffBlur > 0f) {
-                            Modifier.blur(falloffBlur.dp)
-                        } else {
-                            Modifier
-                        },
+        itemsIndexed(elements, key = { _, element -> element.id }) { _, element ->
+            when (element) {
+                is LyricElement.Gap -> {
+                    // The instrumental break: three dots that fill as
+                    // the window passes.
+                    GapDotsRow(
+                        start = element.start,
+                        end = element.end,
+                        clock = clock,
+                        accent = accent,
                     )
-                    .clickable {
-                        haptics.light()
-                        // A seek ends the browse: the panel takes the
-                        // song back and follows it from here.
-                        browseResume.value?.cancel()
-                        browseResume.value = null
-                        isBrowsing = false
-                        store.player.seek(to = line.timestamp)
-                    }
-                    .semantics {
-                        contentDescription = "Double-tap to jump here"
-                    },
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                // The original line: the swept line while it is sung,
-                // static text otherwise.
-                LineText(
-                    isActive = isActive,
-                    clock = clock,
-                    line = line,
-                    end = nextLineStart(lyrics, index),
-                )
-                if (!line.romanization.isNullOrEmpty()) {
-                    // Non-Latin-script lyrics: the original script stays
-                    // as a reference line, the romanization is the
-                    // reading line the user sings along with
-                    // (accent-tinted), and the English translation sits
-                    // beneath both. The disc above the panel hides it
-                    // again.
-                    AnimatedVisibility(
-                        visible = isRomanizationVisible,
-                        enter = subLineEnter(),
-                        exit = subLineExit(),
-                    ) {
-                        Text(
-                            text = line.romanization.orEmpty(),
-                            fontSize = 20.sp,
-                            fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (isActive) accent else accent.copy(alpha = 0.7f),
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
                 }
-                AnimatedVisibility(
-                    visible = isTranslationVisible && !line.translation.isNullOrEmpty(),
-                    enter = subLineEnter(),
-                    exit = subLineExit(),
-                ) {
-                    Text(
-                        text = line.translation.orEmpty(),
-                        fontSize = 15.sp,
-                        color = secondaryColor(theme).copy(alpha = 0.8f),
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                is LyricElement.Line -> {
+                    val index = element.index
+                    val line = lyrics.lines[index]
+                    val isActive = index == activeIndex
+                    // BitChord's falloff from the sung line — static per
+                    // row, so a distant line renders once and never
+                    // again until the distance changes. Alphas and blurs
+                    // from the iOS table.
+                    val distance = activeIndex?.let { abs(it - index) }
+                    val falloffAlpha = LyricFalloff.alpha(distance, isActive)
+                    val falloffBlur = LyricFalloff.blur(distance, isActive)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .graphicsLayer { alpha = falloffAlpha }
+                            .then(
+                                if (falloffBlur > 0f) {
+                                    Modifier.blur(falloffBlur.dp)
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .clickable {
+                                haptics.light()
+                                // A seek ends the browse: the panel
+                                // takes the song back and follows it
+                                // from here.
+                                browseResume.value?.cancel()
+                                browseResume.value = null
+                                isBrowsing = false
+                                store.player.seek(to = line.timestamp)
+                            }
+                            .semantics {
+                                contentDescription = "Double-tap to jump here"
+                            },
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        // The original line: the swept line while it is
+                        // sung, static text otherwise.
+                        LineText(
+                            isActive = isActive,
+                            clock = clock,
+                            line = line,
+                            end = nextLineStart(lyrics, index),
+                        )
+                        if (!line.romanization.isNullOrEmpty()) {
+                            // Non-Latin-script lyrics: the original
+                            // script stays as a reference line, the
+                            // romanization is the reading line the user
+                            // sings along with (accent-tinted), and the
+                            // English translation sits beneath both.
+                            // The disc above the panel hides it again.
+                            AnimatedVisibility(
+                                visible = isRomanizationVisible,
+                                enter = subLineEnter(),
+                                exit = subLineExit(),
+                            ) {
+                                Text(
+                                    text = line.romanization.orEmpty(),
+                                    fontSize = 20.sp,
+                                    fontWeight = if (isActive) {
+                                        FontWeight.SemiBold
+                                    } else {
+                                        FontWeight.Normal
+                                    },
+                                    color = if (isActive) {
+                                        accent
+                                    } else {
+                                        accent.copy(alpha = 0.7f)
+                                    },
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        AnimatedVisibility(
+                            visible = isTranslationVisible &&
+                                !line.translation.isNullOrEmpty(),
+                            enter = subLineEnter(),
+                            exit = subLineExit(),
+                        ) {
+                            Text(
+                                text = line.translation.orEmpty(),
+                                fontSize = 15.sp,
+                                color = secondaryColor(theme).copy(alpha = 0.8f),
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
                 }
             }
+        }
+    }
+}
+
+/**
+ * BitChord's instrumental-gap dots: three dots over thirds of the
+ * window, each resting at a quarter opacity until its third arrives.
+ *
+ * The row reads the clock itself, so the per-frame fill never touches
+ * anything else in the list.
+ */
+@Composable
+private fun GapDotsRow(
+    start: Double,
+    end: Double,
+    clock: State<Double>,
+    accent: Color,
+) {
+    val progress = LyricElements.gapProgress(
+        now = clock.value,
+        start = start,
+        end = end,
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 12.dp)
+            .semantics { contentDescription = "Instrumental break" },
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        for (index in 0 until LyricElements.DOT_COUNT) {
+            Box(
+                modifier = Modifier
+                    .size(11.dp)
+                    .clip(CircleShape)
+                    .background(accent)
+                    .graphicsLayer {
+                        alpha = LyricElements.dotOpacity(progress, index)
+                    },
+            )
         }
     }
 }

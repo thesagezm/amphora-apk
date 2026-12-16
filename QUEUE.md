@@ -15,7 +15,7 @@ before porting any view).
 ## Current Milestone
 
 **A9** — robustness & parity pass (session-expiry soak, offline states,
-accessibility, output switching, device demo checklist). **A9.1–A9.25
+accessibility, output switching, device demo checklist). **A9.1–A9.26
 landed (2026-12-14): the playback-command fix + the silence-proofing
 + the diagnostics playback line + the gate's regression test + the
 engine-recovery path + the playback-surface accessibility pass + the
@@ -61,13 +61,15 @@ romanization toggle, the translation disc and the timing disc as frosted
 discs), and the panel's scroll engine now runs ahead of the song (the
 iOS lead + the drag-to-browse resume). The panel's loading state is
 the iOS skeleton now (the lyric-width bars with the sweeping
-highlight, not a spinner). The device demo checklist is the last piece,
-and it is the user's to run.
+highlight, not a spinner), and a long instrumental break in a synced
+song draws the iOS filling dots. The device demo checklist is the last
+piece, and it is the user's to run.
 
 ## Queue (pending, in order)
 
-- **A9.26 — the instrumental-gap dots** (iOS): a gap longer than 8 s
-  between two lines draws three dots that fill as the window passes.
+- **A9.27 — the device demo checklist** (user-confirmed only): the
+  checklist in the A4 verification item below, run on the user's phone
+  against the CI APK artifact.
 - **A7 verification (user)**: Radio tab → Discover → Popular loads;
   search finds stations; tap a station → audio starts, the row
   highlights, the mini-player shows the station tile; LIVE badge
@@ -182,6 +184,19 @@ and it is the user's to run.
   `Amphora/UI/*` for every view's design).
 
 ## Log
+
+- 2026-12-17 — **A9.26 landed — the instrumental-gap dots (the iOS
+  `GapDotsRow`)**: in a synced song, a break longer than eight seconds
+  between two lines is drawn as three dots that fill as the window
+  passes — the silence is visible instead of a jump in the list. The
+  Android port jumped straight from one line to the next. Ported: the
+  lyric elements (the lines plus the gap rows, with stable identities
+  so the list keeps its keys), the eight-second minimum, the three
+  dots over thirds of the window (each resting at a quarter opacity
+  until its third arrives), the gap row's own clock read (the fill
+  never touches the rest of the list), and the line-to-row mapping the
+  scroll engine needs now that a gap takes a row of its own. The rules
+  are unit-tested (6 new tests). `:app` is 77 tests.
 
 - 2026-12-17 — **A9.25 landed — the lyrics panel's skeleton (the iOS
   shimmer bars)**: while the lyrics are being looked up, BitChord draws
