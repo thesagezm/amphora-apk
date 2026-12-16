@@ -17,15 +17,25 @@
 //    with the speaker glyph beside it.
 //  - SF Symbols map to Material glyphs (speaker = the radio tile's
 //    fallback stays in RadioStationArtwork).
+//  - The card's drag detector is written by hand rather than with
+//    `detectDragGestures`: the open button inside the card consumes the
+//    pointer-up, and the detector has to see the release anyway. The
+//    tap inside the card therefore checks the travelled distance
+//    before it opens the player (the iOS gesture cancels the button's
+//    tap once it recognises).
 //
 
 package dev.personal.amphora.ui
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
@@ -34,6 +44,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -45,11 +56,17 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -57,11 +74,14 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.personal.amphora.store.AmphoraStore
 import dev.personal.amphora.support.rememberHaptics
 import pandoracore.isRadio
+import kotlin.math.hypot
+import kotlin.math.roundToInt
 
 @Composable
 fun MiniPlayer(
@@ -83,6 +103,24 @@ fun MiniPlayer(
     val current = track
     val playing = isPlaying == dev.personal.amphora.player.PlaybackState.playing ||
         isPlaying == dev.personal.amphora.player.PlaybackState.buffering
+    val isRadioStream = current?.isRadio == true
+
+    // The card's gesture bookkeeping (iOS's `@GestureState pull` plus
+    // the drag detector's own travel). Plain fields, not Compose state:
+    // the gesture reads them on every pointer event and nothing in the
+    // card's layout depends on them.
+    val drag = remember { MiniPlayerDrag() }
+    // The pull's target — the card rides the finger upward on a
+    // damped curve, then springs home on release.
+    val pullTarget = remember { mutableFloatStateOf(0f) }
+    val lift by animateFloatAsState(
+        targetValue = pullTarget.floatValue,
+        animationSpec = spring(
+            dampingRatio = 0.55f,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "mini-pull",
+    )
 
     Column(
         modifier = Modifier
@@ -98,7 +136,61 @@ fun MiniPlayer(
                     ambientColor = Color.Black.copy(alpha = 0.35f),
                     spotColor = Color.Black.copy(alpha = 0.35f),
                 )
-                .background(theme.surface, RoundedCornerShape(Theme.radiusCard)),
+                .background(theme.surface, RoundedCornerShape(Theme.radiusCard))
+                // The pill rides the finger upward while it is pulled.
+                .offset { IntOffset(0, lift.roundToInt()) }
+                // One detector for both axes, decided at release (the
+                // iOS `cardGesture`): a leftward swipe skips, an upward
+                // pull opens the full player.
+                .pointerInput(isRadioStream) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        drag.reset()
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id }
+                            if (change == null) break
+                            if (change.changedToUpIgnoreConsumed()) {
+                                // Released: the travel decides.
+                                val action = MiniPlayerGesture.action(
+                                    horizontal = drag.horizontal,
+                                    vertical = drag.vertical,
+                                    isRadio = isRadioStream,
+                                )
+                                pullTarget.floatValue = 0f
+                                when (action) {
+                                    MiniPlayerGesture.Action.Skip -> {
+                                        haptics.medium()
+                                        store.send(AmphoraStore.Intent.SkipToNext)
+                                    }
+
+                                    MiniPlayerGesture.Action.Open -> {
+                                        haptics.light()
+                                        onOpen()
+                                    }
+
+                                    MiniPlayerGesture.Action.None -> Unit
+                                }
+                                break
+                            }
+                            val delta = change.positionChange()
+                            if (delta != Offset.Zero) {
+                                drag.horizontal += delta.x
+                                drag.vertical += delta.y
+                                drag.distance = hypot(drag.horizontal, drag.vertical)
+                                if (drag.distance >= MiniPlayerGesture.MINIMUM_DISTANCE) {
+                                    // The gesture has claimed the
+                                    // drag: the card follows the
+                                    // finger up, and the tap inside
+                                    // the card is no longer a tap.
+                                    change.consume()
+                                    pullTarget.floatValue =
+                                        MiniPlayerGesture.liftOffset(drag.vertical)
+                                }
+                            }
+                        }
+                    }
+                },
         ) {
             // The card's content: the open button, then the transport.
             Row(
@@ -114,7 +206,14 @@ fun MiniPlayer(
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
-                            onClick = onOpen,
+                            onClick = {
+                                // A drag that the card's gesture
+                                // claimed is not a tap: the swipe
+                                // skips, the pull opens.
+                                if (drag.distance < MiniPlayerGesture.MINIMUM_DISTANCE) {
+                                    onOpen()
+                                }
+                            },
                         )
                         .semantics { contentDescription = "Open now playing" },
                     horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp),
@@ -138,7 +237,7 @@ fun MiniPlayer(
                                 }
                             }
                         }
-                    if (current?.isRadio == true) {
+                    if (isRadioStream) {
                         RadioStationArtwork(
                             stationName = current.title,
                             faviconURL = current.artworkUrl,
@@ -210,10 +309,10 @@ fun MiniPlayer(
                     circled = false,
                     // A radio stream has no next track — the button
                     // stops it instead.
-                    label = if (current?.isRadio == true) "Stop radio" else "Next track",
+                    label = if (isRadioStream) "Stop radio" else "Next track",
                     onClick = {
                         haptics.medium()
-                        if (current?.isRadio == true) {
+                        if (isRadioStream) {
                             store.send(AmphoraStore.Intent.StopRadio)
                         } else {
                             store.send(AmphoraStore.Intent.SkipToNext)
@@ -221,7 +320,7 @@ fun MiniPlayer(
                     },
                 ) {
                     TransportGlyph(
-                        kind = if (current?.isRadio == true) {
+                        kind = if (isRadioStream) {
                             TransportGlyphKind.stop
                         } else {
                             TransportGlyphKind.next
@@ -242,6 +341,29 @@ fun MiniPlayer(
                 modifier = Modifier.align(Alignment.TopCenter),
             )
         }
+    }
+}
+
+/**
+ * The card's gesture bookkeeping: how far the finger has travelled, and
+ * in which direction. Plain fields — the gesture writes them on every
+ * pointer event, and nothing in the card's layout reads them.
+ */
+private class MiniPlayerDrag {
+    /** The horizontal travel of the current drag. */
+    var horizontal: Float = 0f
+
+    /** The vertical travel of the current drag. */
+    var vertical: Float = 0f
+
+    /** The straight-line distance the finger has travelled. */
+    var distance: Float = 0f
+
+    /** A fresh drag: the travel starts at nothing again. */
+    fun reset() {
+        horizontal = 0f
+        vertical = 0f
+        distance = 0f
     }
 }
 

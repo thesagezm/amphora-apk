@@ -15,7 +15,7 @@ before porting any view).
 ## Current Milestone
 
 **A9** — robustness & parity pass (session-expiry soak, offline states,
-accessibility, output switching, device demo checklist). **A9.1–A9.26
+accessibility, output switching, device demo checklist). **A9.1–A9.28
 landed (2026-12-14): the playback-command fix + the silence-proofing
 + the diagnostics playback line + the gate's regression test + the
 engine-recovery path + the playback-surface accessibility pass + the
@@ -62,14 +62,21 @@ discs), and the panel's scroll engine now runs ahead of the song (the
 iOS lead + the drag-to-browse resume). The panel's loading state is
 the iOS skeleton now (the lyric-width bars with the sweeping
 highlight, not a spinner), and a long instrumental break in a synced
-song draws the iOS filling dots. The device demo checklist is the last
-piece, and it is the user's to run.
+song draws the iOS filling dots. The mini-player's gestures have landed
+too (the iOS `cardGesture`: a leftward swipe skips, an upward pull
+opens the full player, and the pill rides the finger on a damped
+rubber-band). The device demo checklist is the last piece, and it is the
+user's to run.
 
 ## Queue (pending, in order)
 
 - **A9.27 — the device demo checklist** (user-confirmed only): the
   checklist in the A4 verification item below, run on the user's phone
   against the CI APK artifact.
+- **A9.29 — the mini-player's edge-fading titles + the buffering
+  spinner** (iOS): the pill's text column carries a fade mask (no
+  marquee), and the play button shows a spinner while the stream is
+  still resolving rather than a pause glyph.
 - **A7 verification (user)**: Radio tab → Discover → Popular loads;
   search finds stations; tap a station → audio starts, the row
   highlights, the mini-player shows the station tile; LIVE badge
@@ -184,6 +191,20 @@ piece, and it is the user's to run.
   `Amphora/UI/*` for every view's design).
 
 ## Log
+
+- 2026-12-17 — **A9.28 landed — the mini-player's gestures (the iOS
+  `cardGesture`)**: BitChord's pill answers two gestures on one drag:
+  a deliberate leftward swipe skips to the next track, and an upward
+  pull opens the full player — with the pill riding the finger on a
+  damped rubber-band curve and springing home on release. The Android
+  port had neither: the pill was a row of buttons. Ported: the two-axis
+  drag detector (the longer axis decides at release), the 72 pt skip
+  threshold, the 60 pt pull threshold, the radio rule (a stream has no
+  next track, so the swipe never skips — but the pull still opens), the
+  damped lift, the haptics (medium for the skip, light for the pull),
+  and the tap guard (a drag that the gesture claimed is not a tap, so
+  it never opens the player by accident). The rules are unit-tested
+  (11 new tests). `:app` is 88 tests.
 
 - 2026-12-17 — **A9.26 landed — the instrumental-gap dots (the iOS
   `GapDotsRow`)**: in a synced song, a break longer than eight seconds
