@@ -51,6 +51,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -62,12 +63,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -82,6 +85,18 @@ import dev.personal.amphora.support.rememberHaptics
 import pandoracore.isRadio
 import kotlin.math.hypot
 import kotlin.math.roundToInt
+
+/**
+ * The pill's edge fade — BitChord's `fadeOverflow` instead of a
+ * marquee: white until 88 % of the width, then out to nothing. The
+ * mask is drawn over the text column, so a short title never reaches
+ * the slope; only the layout's own edge does.
+ */
+private val textFadeMask = Brush.horizontalGradient(
+    0f to Color.White,
+    TEXT_FADE_START to Color.White,
+    1f to Color.Transparent,
+)
 
 @Composable
 fun MiniPlayer(
@@ -104,6 +119,10 @@ fun MiniPlayer(
     val playing = isPlaying == dev.personal.amphora.player.PlaybackState.playing ||
         isPlaying == dev.personal.amphora.player.PlaybackState.buffering
     val isRadioStream = current?.isRadio == true
+    // What the play button shows (the iOS `ZStack`): while the stream
+    // is still resolving, a spinner — the play glyph would be a lie.
+    // The footprint never changes, so the slot never shifts.
+    val playbackGlyph = MiniGlyph.of(isPlaying)
 
     // The card's gesture bookkeeping (iOS's `@GestureState pull` plus
     // the drag detector's own travel). Plain fields, not Compose state:
@@ -252,7 +271,23 @@ fun MiniPlayer(
                             modifier = coverModifier,
                         )
                     }
-                    Column {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            // BitChord's `fadeOverflow` instead of a
+                            // marquee: the text runs out into the
+                            // fade rather than an ellipsis. The mask
+                            // is on the *column*, so a short title
+                            // never touches the slope — only the
+                            // layout's own edge does.
+                            .drawWithContent {
+                                drawContent()
+                                drawRect(
+                                    brush = textFadeMask,
+                                    blendMode = BlendMode.DstIn,
+                                )
+                            },
+                    ) {
                         Text(
                             text = current?.title.orEmpty(),
                             fontSize = 13.sp,
@@ -294,15 +329,29 @@ fun MiniPlayer(
                     },
                 ) {
                     Crossfade(
-                        targetState = playing,
+                        targetState = playbackGlyph,
                         animationSpec = tween(durationMillis = 200),
                         label = "mini-glyph",
-                    ) { state ->
-                        TransportGlyph(
-                            kind = if (state) TransportGlyphKind.pause else TransportGlyphKind.play,
-                            size = 17.dp,
-                            color = theme.accentGlyph.copy(alpha = 0.85f),
-                        )
+                    ) { glyph ->
+                        when (glyph) {
+                            MiniGlyph.Buffering -> CircularProgressIndicator(
+                                modifier = Modifier.size(17.dp),
+                                color = theme.accentGlyph.copy(alpha = 0.85f),
+                                strokeWidth = 2.dp,
+                            )
+
+                            MiniGlyph.Playing -> TransportGlyph(
+                                kind = TransportGlyphKind.pause,
+                                size = 17.dp,
+                                color = theme.accentGlyph.copy(alpha = 0.85f),
+                            )
+
+                            MiniGlyph.Paused -> TransportGlyph(
+                                kind = TransportGlyphKind.play,
+                                size = 17.dp,
+                                color = theme.accentGlyph.copy(alpha = 0.85f),
+                            )
+                        }
                     }
                 }
                 MiniTransportButton(

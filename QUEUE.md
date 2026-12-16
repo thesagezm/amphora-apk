@@ -15,7 +15,7 @@ before porting any view).
 ## Current Milestone
 
 **A9** — robustness & parity pass (session-expiry soak, offline states,
-accessibility, output switching, device demo checklist). **A9.1–A9.28
+accessibility, output switching, device demo checklist). **A9.1–A9.29
 landed (2026-12-14): the playback-command fix + the silence-proofing
 + the diagnostics playback line + the gate's regression test + the
 engine-recovery path + the playback-surface accessibility pass + the
@@ -65,18 +65,19 @@ highlight, not a spinner), and a long instrumental break in a synced
 song draws the iOS filling dots. The mini-player's gestures have landed
 too (the iOS `cardGesture`: a leftward swipe skips, an upward pull
 opens the full player, and the pill rides the finger on a damped
-rubber-band). The device demo checklist is the last piece, and it is the
-user's to run.
+rubber-band), along with its chrome (the edge fade over the title, and
+the spinner while the stream resolves). The device demo checklist is
+the last piece, and it is the user's to run.
 
 ## Queue (pending, in order)
 
 - **A9.27 — the device demo checklist** (user-confirmed only): the
   checklist in the A4 verification item below, run on the user's phone
   against the CI APK artifact.
-- **A9.29 — the mini-player's edge-fading titles + the buffering
-  spinner** (iOS): the pill's text column carries a fade mask (no
-  marquee), and the play button shows a spinner while the stream is
-  still resolving rather than a pause glyph.
+- **A9.30 — the player's surfaces, swept one by one** (iOS): the
+  mini-player is now fully ported; the next candidates are the full
+  player's own gestures (the iOS `sleeveGesture`: the drag that
+  dismisses the player) and the remaining player chrome.
 - **A7 verification (user)**: Radio tab → Discover → Popular loads;
   search finds stations; tap a station → audio starts, the row
   highlights, the mini-player shows the station tile; LIVE badge
@@ -191,6 +192,16 @@ user's to run.
   `Amphora/UI/*` for every view's design).
 
 ## Log
+
+- 2026-12-17 — **A9.29 landed — the pill's chrome (the edge fade + the
+  buffering spinner)**: two small iOS details the Android pill was
+  missing. The text column now carries BitChord's `fadeOverflow` mask
+  — the title runs out into a fade instead of an ellipsis, and because
+  the mask sits on the column (not on each line), a short title never
+  touches the slope. And while the stream is still resolving, the play
+  button shows a spinner instead of a pause glyph: the glyph would be a
+  lie, and the footprint never changes, so the slot never shifts. The
+  rules are unit-tested (6 new tests). `:app` is 94 tests.
 
 - 2026-12-17 — **A9.28 landed — the mini-player's gestures (the iOS
   `cardGesture`)**: BitChord's pill answers two gestures on one drag:
