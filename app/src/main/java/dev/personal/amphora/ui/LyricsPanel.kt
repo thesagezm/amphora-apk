@@ -18,6 +18,12 @@
 //  - `ScrollViewReader.scrollTo(_, anchor: .center)` becomes
 //    `animateScrollToItem` on the active line (the LazyColumn centers
 //    approximately; the highlight itself is exact).
+//  - The iOS scroll settles over 400 ms on the curve 0.41, 0, 0.12,
+//    0.99; Compose's `animateScrollToItem` takes no animation spec, so
+//    the list's own settle carries the movement.
+//  - The iOS drag gesture reports every movement; Compose reports the
+//    drag's start and end, so the browse timer starts when the finger
+//    lifts (five seconds after the last movement, as in iOS).
 //  - The iOS `.ultraThinMaterial` disc becomes the player's own frosted
 //    surface (`Theme.tokens().playerSurface`).
 //
@@ -26,6 +32,7 @@ package dev.personal.amphora.ui
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -35,6 +42,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -54,6 +62,7 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,7 +80,9 @@ import androidx.compose.ui.unit.sp
 import dev.personal.amphora.store.AmphoraStore
 import dev.personal.amphora.store.ArtworkThemeController
 import dev.personal.amphora.support.rememberHaptics
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import pandoracore.Lyrics
 import pandoracore.LyricLine
 import kotlin.math.abs
@@ -204,6 +215,12 @@ private fun PlainLyrics(
 /**
  * Synchronised lines: the active line is highlighted and kept
  * centred; tapping a line seeks to its start.
+ *
+ * The scroll is BitChord's engine: it runs *ahead* of the song (to
+ * the line that will sing within the lead window, so the scroll lands
+ * as the line begins), and a drag stands it down — the reader can
+ * browse anywhere, and the panel resumes to the live line five
+ * seconds after the last drag.
  */
 @Composable
 private fun SyncedLyrics(
@@ -221,10 +238,44 @@ private fun SyncedLyrics(
     val clock = rememberLyricClock(store)
     val activeIndexState = rememberActiveLyricLine(clock, lyrics)
     val activeIndex by activeIndexState
+    // The run-up: the line the panel scrolls to.
+    val leadIndexState = rememberLeadLyricLine(clock, lyrics)
+    val leadIndex by leadIndexState
     val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    // Drag-to-browse: the auto-scroll stands down while the reader is
+    // in control.
+    var isBrowsing by remember { mutableStateOf(false) }
+    // The owned resume job — cancelled and replaced on every drag.
+    val browseResume = remember { mutableStateOf<Job?>(null) }
+    val isDragged by listState.interactionSource.collectIsDraggedAsState()
 
-    LaunchedEffect(activeIndex) {
-        activeIndex?.let { listState.animateScrollToItem(it) }
+    // The run-up scroll: the panel moves to the line that will sing
+    // within the lead window — unless the reader is browsing.
+    LaunchedEffect(leadIndex) {
+        if (isBrowsing) return@LaunchedEffect
+        val index = leadIndex ?: return@LaunchedEffect
+        listState.animateScrollToCentered(index)
+    }
+    // Drag-to-browse: the auto-scroll pauses while the reader is in
+    // control and resumes — snapping back to the live line — five
+    // seconds after the last drag.
+    LaunchedEffect(isDragged) {
+        if (isDragged) {
+            isBrowsing = true
+            browseResume.value?.cancel()
+            browseResume.value = null
+        } else if (isBrowsing) {
+            browseResume.value?.cancel()
+            browseResume.value = scope.launch {
+                delay(LyricScroll.RESUME_AFTER_MS)
+                isBrowsing = false
+                val live = activeIndexState.value
+                if (live != null) {
+                    listState.animateScrollToCentered(live)
+                }
+            }
+        }
     }
     LaunchedEffect(lyrics) {
         // Arriving mid-track: land on the current line. A short delay
@@ -263,6 +314,11 @@ private fun SyncedLyrics(
                     )
                     .clickable {
                         haptics.light()
+                        // A seek ends the browse: the panel takes the
+                        // song back and follows it from here.
+                        browseResume.value?.cancel()
+                        browseResume.value = null
+                        isBrowsing = false
                         store.player.seek(to = line.timestamp)
                     }
                     .semantics {
@@ -316,6 +372,28 @@ private fun SyncedLyrics(
             }
         }
     }
+}
+
+/**
+ * Scrolls a line into the middle of the list — the iOS scroll view's
+ * `.center` anchor.
+ *
+ * A line that has not been laid out yet is centred by its top edge;
+ * the list cannot know a line's height before it draws it.
+ *
+ * Port delta: iOS eases the run-up over 400 ms on the curve 0.41, 0,
+ * 0.12, 0.99; Compose's `animateScrollToItem` does not take an
+ * animation spec, so the list's own settle carries the movement.
+ */
+private suspend fun LazyListState.animateScrollToCentered(index: Int) {
+    val viewport = layoutInfo.viewportSize.height
+    val item = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+    val offset = if (item == null) {
+        -(viewport / 2)
+    } else {
+        -(viewport / 2 - item.size / 2)
+    }
+    animateScrollToItem(index = index, scrollOffset = offset)
 }
 
 /**

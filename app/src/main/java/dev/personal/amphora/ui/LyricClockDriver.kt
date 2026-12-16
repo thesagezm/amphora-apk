@@ -106,3 +106,19 @@ fun rememberActiveLyricLine(clock: State<Double>, lyrics: Lyrics?): State<Int?> 
         derivedStateOf { synced?.activeLineIndex(at = clock.value) }
     }
 }
+
+/**
+ * The line the panel *scrolls* to: the one that will sing within the
+ * run-up window, so the scroll lands as the line begins instead of
+ * chasing it (iOS's scroll lead).
+ *
+ * Derived, like the active index: a frame inside the same line costs
+ * nothing downstream.
+ */
+@Composable
+fun rememberLeadLyricLine(clock: State<Double>, lyrics: Lyrics?): State<Int?> {
+    val synced = lyrics?.takeIf { it.isSynced }
+    return remember(synced, clock) {
+        derivedStateOf { LyricScroll.leadIndex(synced, at = clock.value) }
+    }
+}

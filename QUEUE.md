@@ -15,7 +15,7 @@ before porting any view).
 ## Current Milestone
 
 **A9** — robustness & parity pass (session-expiry soak, offline states,
-accessibility, output switching, device demo checklist). **A9.1–A9.23
+accessibility, output switching, device demo checklist). **A9.1–A9.24
 landed (2026-12-14): the playback-command fix + the silence-proofing
 + the diagnostics playback line + the gate's regression test + the
 engine-recovery path + the playback-surface accessibility pass + the
@@ -58,16 +58,12 @@ wavefront crossing it word by word (the iOS `SweptLyricLine`), with
 the lines around it falling off in opacity and blur. The lyrics panel's
 sub-line discs have landed too (the iOS `translationBar`: the
 romanization toggle, the translation disc and the timing disc as frosted
-discs). The device demo checklist is the last piece, and it is the
-user's to run.
+discs), and the panel's scroll engine now runs ahead of the song (the
+iOS lead + the drag-to-browse resume). The device demo checklist is the
+last piece, and it is the user's to run.
 
 ## Queue (pending, in order)
 
-- **A9.24 — the lyrics scroll lead + drag-to-browse** (iOS): the panel
-  scrolls to the line that will sing within 0.45 s (so the scroll lands
-  as the line begins), on the iOS curve (0.41, 0, 0.12, 0.99) over
-  0.4 s; a drag stands the auto-scroll down and it resumes — snapping
-  back to the live line — 5 s after the last drag.
 - **A9.25 — the lyrics loading skeleton + the instrumental-gap dots**
   (iOS): the loading state draws plausible lyric-width bars with a
   1.4 s shimmer instead of a spinner; a gap longer than 8 s between two
@@ -186,6 +182,26 @@ user's to run.
   `Amphora/UI/*` for every view's design).
 
 ## Log
+
+- 2026-12-17 — **A9.24 landed — the scroll engine runs ahead of the
+  song (the iOS scroll lead + the drag-to-browse)**: BitChord's lyric
+  panel scrolls to the line that will *sing next* — the one within a
+  0.45 s run-up — so the scroll lands as the line begins instead of
+  chasing it, and the reader can drag anywhere without the panel
+  yanking back: the auto-scroll stands down and resumes, snapping to
+  the live line, five seconds after the last drag. The Android port
+  chased the *sung* line (it scrolled when the highlight changed) and
+  always dragged the reader back. Ported: the lead (the run-up window,
+  the derived lead index), the centred scroll (the iOS `.center`
+  anchor), the browse mode (the drag stands the auto-scroll down, the
+  five-second resume snaps back to the live line, and a tap on a line
+  ends the browse and hands the panel back to the song). The rules are
+  unit-tested (6 new tests). Port deltas: Compose's
+  `animateScrollToItem` takes no animation spec, so the list's own
+  settle carries the movement (iOS eases over 400 ms on the curve
+  0.41, 0, 0.12, 0.99); Compose reports a drag's start and end rather
+  than every movement, so the browse timer starts when the finger
+  lifts. `:app` is 67 tests.
 
 - 2026-12-15 — **A9.23 landed — the sub-line discs (the iOS
   `LyricsPanel.translationBar`)**: BitChord's lyric panel carries its
