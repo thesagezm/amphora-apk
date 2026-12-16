@@ -481,20 +481,10 @@ internal fun nextLineStart(lyrics: Lyrics, after: Int): Double {
 
 @Composable
 private fun Loading() {
-    val theme = Theme.tokens()
-    Column(
-        modifier = Modifier.fillMaxSize(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        CircularProgressIndicator(color = secondaryColor(theme))
-        Spacer(modifier = Modifier.height(12.dp))
-        Text(
-            text = "Looking up lyrics…",
-            fontSize = 13.sp,
-            color = secondaryColor(theme).copy(alpha = 0.7f),
-        )
-    }
+    // BitChord's skeleton: plausible lyric-width bars with a sweeping
+    // highlight — honest "something is coming", and it never claims
+    // "no lyrics" prematurely.
+    LyricsSkeleton()
 }
 
 @Composable

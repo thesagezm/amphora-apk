@@ -15,7 +15,7 @@ before porting any view).
 ## Current Milestone
 
 **A9** — robustness & parity pass (session-expiry soak, offline states,
-accessibility, output switching, device demo checklist). **A9.1–A9.24
+accessibility, output switching, device demo checklist). **A9.1–A9.25
 landed (2026-12-14): the playback-command fix + the silence-proofing
 + the diagnostics playback line + the gate's regression test + the
 engine-recovery path + the playback-surface accessibility pass + the
@@ -59,15 +59,15 @@ the lines around it falling off in opacity and blur. The lyrics panel's
 sub-line discs have landed too (the iOS `translationBar`: the
 romanization toggle, the translation disc and the timing disc as frosted
 discs), and the panel's scroll engine now runs ahead of the song (the
-iOS lead + the drag-to-browse resume). The device demo checklist is the
-last piece, and it is the user's to run.
+iOS lead + the drag-to-browse resume). The panel's loading state is
+the iOS skeleton now (the lyric-width bars with the sweeping
+highlight, not a spinner). The device demo checklist is the last piece,
+and it is the user's to run.
 
 ## Queue (pending, in order)
 
-- **A9.25 — the lyrics loading skeleton + the instrumental-gap dots**
-  (iOS): the loading state draws plausible lyric-width bars with a
-  1.4 s shimmer instead of a spinner; a gap longer than 8 s between two
-  lines draws three filling dots.
+- **A9.26 — the instrumental-gap dots** (iOS): a gap longer than 8 s
+  between two lines draws three dots that fill as the window passes.
 - **A7 verification (user)**: Radio tab → Discover → Popular loads;
   search finds stations; tap a station → audio starts, the row
   highlights, the mini-player shows the station tile; LIVE badge
@@ -182,6 +182,19 @@ last piece, and it is the user's to run.
   `Amphora/UI/*` for every view's design).
 
 ## Log
+
+- 2026-12-17 — **A9.25 landed — the lyrics panel's skeleton (the iOS
+  shimmer bars)**: while the lyrics are being looked up, BitChord draws
+  plausible lyric-width bars with a soft highlight sweeping across
+  each one — an honest "something is coming", which never claims "no
+  lyrics" prematurely. The Android port showed a spinner and the words
+  "Looking up lyrics…". Ported: the seven bars (the iOS widths), the
+  1.4 s sweep with the 0.12 s per-bar stagger, the highlight's 0.16
+  peak over the 0.10 resting slab, and the system's "Remove
+  animations" (Reduce Motion) — with the motion off, the bars pulse
+  in place instead of sweeping. The reduce-motion check moved to the
+  shared `ReduceMotion.kt` (the player view had its own copy). The
+  iOS values are unit-tested (4 new tests). `:app` is 71 tests.
 
 - 2026-12-17 — **A9.24 landed — the scroll engine runs ahead of the
   song (the iOS scroll lead + the drag-to-browse)**: BitChord's lyric

@@ -34,7 +34,6 @@
 
 package dev.personal.amphora.ui
 
-import android.provider.Settings
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.EaseInOut
 import androidx.compose.animation.core.RepeatMode
@@ -103,7 +102,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -614,29 +612,6 @@ fun NowPlayingView(
                 },
                 onDismiss = { isShowingSpeedPicker = false },
             )
-        }
-    }
-}
-
-/**
- * Android's "Remove animations" — the port of iOS's Reduce Motion.
- *
- * The flight is motion, and motion is exactly what the user asked not
- * to have, so with the animations turned off the cover simply appears
- * in place.
- */
-@Composable
-private fun rememberReduceMotion(): Boolean {
-    val context = LocalContext.current
-    return remember(context) {
-        try {
-            Settings.Global.getFloat(
-                context.contentResolver,
-                Settings.Global.ANIMATOR_DURATION_SCALE,
-                1f,
-            ) == 0f
-        } catch (_: Exception) {
-            false
         }
     }
 }
