@@ -15,7 +15,7 @@ before porting any view).
 ## Current Milestone
 
 **A9** — robustness & parity pass (session-expiry soak, offline states,
-accessibility, output switching, device demo checklist). **A9.1–A9.30
+accessibility, output switching, device demo checklist). **A9.1–A9.31
 landed (2026-12-14): the playback-command fix + the silence-proofing
 + the diagnostics playback line + the gate's regression test + the
 engine-recovery path + the playback-surface accessibility pass + the
@@ -69,18 +69,21 @@ rubber-band), along with its chrome (the edge fade over the title, and
 the spinner while the stream resolves). The full player's cover is a
 sleeve now too (the iOS `sleeveGesture`: the damped follow, the
 pause-shrink, the fling that skips and the downward drag that
-collapses the artwork into the Up Next panel). The device demo
-checklist is the last piece, and it is the user's to run.
+collapses the artwork into the Up Next panel), and the lyrics mode has
+BitChord's five-second stillness (the chrome fades away when the
+reader stops touching the words). The device demo checklist is the
+last piece, and it is the user's to run.
 
 ## Queue (pending, in order)
 
 - **A9.27 — the device demo checklist** (user-confirmed only): the
   checklist in the A4 verification item below, run on the user's phone
   against the CI APK artifact.
-- **A9.31 — the queue panel's ride** (iOS): the artwork and the Up
+- **A9.32 — the queue panel's ride** (iOS): the artwork and the Up
   Next panel swap places instantly in the Android port; iOS rides them
   on the `PlayerDock.panelAnimation` curve (0.215, 0.61, 0.355, 1 over
-  0.42 s).
+  0.42 s) — the panels rise from the bottom while the artwork sinks
+  away.
 - **A7 verification (user)**: Radio tab → Discover → Popular loads;
   search finds stations; tap a station → audio starts, the row
   highlights, the mini-player shows the station tile; LIVE badge
@@ -195,6 +198,20 @@ checklist is the last piece, and it is the user's to run.
   `Amphora/UI/*` for every view's design).
 
 ## Log
+
+- 2026-12-17 — **A9.31 landed — the lyrics idle clock (the iOS
+  `lyricsControlsVisible`)**: BitChord's five-second stillness. While
+  the lyrics are up, the player's chrome — the scrubber and the
+  transport — fades away after five seconds without a touch, and comes
+  straight back on the next one; the words themselves never fade. The
+  Android port kept the chrome up forever and showed no scrubber at
+  all in the lyrics mode. Ported: the idle clock (the five seconds,
+  restarted by every touch in the panel), the chrome's fade (0.3 s,
+  ease-in-out) and its refusal to take touches while it is gone, the
+  scrubber in the lyrics mode (without the sung-line strip — the panel
+  shows the words already; a live stream has no timeline, so the LIVE
+  badge keeps its place), and the panel's interaction hook. The rules
+  are unit-tested (3 new tests). `:app` is 111 tests.
 
 - 2026-12-17 — **A9.30 landed — the player's artwork sleeve (the iOS
   `sleeveGesture` + BitChord's sleeve)**: the full player's cover is a

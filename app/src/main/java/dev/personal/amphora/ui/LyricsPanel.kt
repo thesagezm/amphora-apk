@@ -33,6 +33,8 @@ package dev.personal.amphora.ui
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -73,6 +75,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -94,7 +97,10 @@ import kotlin.math.abs
 
 @Composable
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-fun LyricsPanel(store: AmphoraStore) {
+fun LyricsPanel(
+    store: AmphoraStore,
+    onUserInteraction: () -> Unit = {},
+) {
     val lyrics = store.lyrics
     val palette = ArtworkThemeController.colors
     var isShowingOffset by remember { mutableStateOf(false) }
@@ -103,30 +109,44 @@ fun LyricsPanel(store: AmphoraStore) {
     // discs above the panel carry both states.
     var isRomanizationVisible by remember { mutableStateOf(true) }
     var isTranslationVisible by remember { mutableStateOf(true) }
-    when {
-        lyrics != null && !lyrics.isEmpty -> {
-            Column {
-                SubLineBar(
-                    store = store,
-                    lyrics = lyrics,
-                    accent = palette.accent.asColor(),
-                    isRomanizationVisible = isRomanizationVisible,
-                    onToggleRomanization = { isRomanizationVisible = !isRomanizationVisible },
-                    isTranslationVisible = isTranslationVisible,
-                    onToggleTranslation = { isTranslationVisible = !isTranslationVisible },
-                    onShowOffset = { isShowingOffset = true },
-                )
-                PanelContent(
-                    store = store,
-                    lyrics = lyrics,
-                    accent = palette.accent.asColor(),
-                    isRomanizationVisible = isRomanizationVisible,
-                    isTranslationVisible = isTranslationVisible,
-                )
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            // Any touch in the panel counts as the reader being here
+            // (the iOS `onUserInteraction`): it holds the player's
+            // chrome up and restarts the idle clock.
+            .pointerInput(onUserInteraction) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    onUserInteraction()
+                }
+            },
+    ) {
+        when {
+            lyrics != null && !lyrics.isEmpty -> {
+                Column {
+                    SubLineBar(
+                        store = store,
+                        lyrics = lyrics,
+                        accent = palette.accent.asColor(),
+                        isRomanizationVisible = isRomanizationVisible,
+                        onToggleRomanization = { isRomanizationVisible = !isRomanizationVisible },
+                        isTranslationVisible = isTranslationVisible,
+                        onToggleTranslation = { isTranslationVisible = !isTranslationVisible },
+                        onShowOffset = { isShowingOffset = true },
+                    )
+                    PanelContent(
+                        store = store,
+                        lyrics = lyrics,
+                        accent = palette.accent.asColor(),
+                        isRomanizationVisible = isRomanizationVisible,
+                        isTranslationVisible = isTranslationVisible,
+                    )
+                }
             }
+            store.isLoadingLyrics -> Loading()
+            else -> Unavailable(store)
         }
-        store.isLoadingLyrics -> Loading()
-        else -> Unavailable(store)
     }
     if (isShowingOffset) {
         val theme = Theme.tokens()

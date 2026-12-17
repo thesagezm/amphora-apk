@@ -109,6 +109,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
@@ -125,6 +126,8 @@ import dev.personal.amphora.store.AmphoraStore
 import dev.personal.amphora.store.ArtworkThemeController
 import dev.personal.amphora.support.TimeFormat
 import dev.personal.amphora.support.rememberHaptics
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import pandoracore.Track
 import pandoracore.isRadio
@@ -152,6 +155,12 @@ fun NowPlayingView(
     // region, and the lyrics panel and the queue panel are exclusive —
     // one panel at a time (iOS's rule).
     var isShowingQueue by remember { mutableStateOf(false) }
+    // The lyrics idle clock (iOS's `lyricsIdleTask`): while the lyrics
+    // are up, the chrome — the scrubber and the transport — fades away
+    // after five seconds without a touch, and comes back on the next
+    // one. The lyrics themselves never fade.
+    var areLyricsControlsHidden by remember { mutableStateOf(false) }
+    val lyricsIdleJob = remember { mutableStateOf<Job?>(null) }
     // The playback-speed picker (iOS's `Playback Speed` Picker inside
     // the actions menu). A live stream has no speed — its edge cannot
     // be outpaced — so the entry is not offered for radio.
@@ -212,6 +221,33 @@ fun NowPlayingView(
             controller.settleWithoutFlight()
         }
     }
+
+    // The lyrics idle clock: a touch in the lyrics panel holds the
+    // chrome up and restarts the countdown; five seconds of stillness
+    // lets it fade away (the iOS `noteLyricsInteraction`).
+    val noteLyricsInteraction = {
+        if (isShowingLyrics) {
+            areLyricsControlsHidden = false
+            lyricsIdleJob.value?.cancel()
+            lyricsIdleJob.value = scope.launch {
+                delay(LyricsIdle.IDLE_AFTER_MS)
+                areLyricsControlsHidden = true
+            }
+        }
+    }
+    LaunchedEffect(isShowingLyrics) {
+        if (isShowingLyrics) {
+            noteLyricsInteraction()
+        } else {
+            lyricsIdleJob.value?.cancel()
+            lyricsIdleJob.value = null
+            areLyricsControlsHidden = false
+        }
+    }
+    val lyricsControlsVisible = LyricsIdle.controlsVisible(
+        isShowingLyrics = isShowingLyrics,
+        areControlsHidden = areLyricsControlsHidden,
+    )
 
     Box(
         modifier = Modifier.fillMaxSize(),
@@ -440,20 +476,38 @@ fun NowPlayingView(
                     verticalArrangement = Arrangement.spacedBy(20.dp),
                 ) {
                     Box(modifier = Modifier.weight(1f)) {
-                        LyricsPanel(store = store)
+                        LyricsPanel(
+                            store = store,
+                            onUserInteraction = { noteLyricsInteraction() },
+                        )
                     }
-                    PlayerControls(
-                        store = store,
-                        track = current,
-                        playing = playing,
-                        haptics = haptics,
-                        draftVolume = draftVolume,
-                        onVolumeLive = { draftVolume = it },
-                        onVolumeSettled = { live ->
-                            store.send(AmphoraStore.Intent.SetPlaybackVolume(live))
-                            draftVolume = null
-                        },
-                    )
+                    // The scrubber stays in the lyrics mode (iOS): the
+                    // song's place is visible while the words are read.
+                    // A live stream has no timeline — the LIVE badge
+                    // takes its place.
+                    if (!current.isRadio) {
+                        LyricsChrome(visible = lyricsControlsVisible) {
+                            Scrubber(
+                                store = store,
+                                onOpenLyrics = {},
+                                showsLyricStrip = false,
+                            )
+                        }
+                    }
+                    LyricsChrome(visible = lyricsControlsVisible) {
+                        PlayerControls(
+                            store = store,
+                            track = current,
+                            playing = playing,
+                            haptics = haptics,
+                            draftVolume = draftVolume,
+                            onVolumeLive = { draftVolume = it },
+                            onVolumeSettled = { live ->
+                                store.send(AmphoraStore.Intent.SetPlaybackVolume(live))
+                                draftVolume = null
+                            },
+                        )
+                    }
                     PlayerDock(
                         isShowingLyrics = isShowingLyrics,
                         isShowingQueue = isShowingQueue,
@@ -1016,9 +1070,54 @@ private fun QualityChip(track: Track) {
 
 // MARK: Scrubber
 
+/**
+ * The player's chrome in the lyrics mode: it fades away after five
+ * seconds of stillness (the iOS `lyricsControlsVisible`) and stops
+ * taking touches while it is gone.
+ */
+@Composable
+private fun LyricsChrome(
+    visible: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val alpha by animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = tween(durationMillis = 300, easing = EaseInOut),
+        label = "lyrics-chrome",
+    )
+    Box(
+        modifier = modifier
+            .graphicsLayer { this.alpha = alpha }
+            .then(
+                if (visible) {
+                    Modifier
+                } else {
+                    // The faded chrome takes no touches (the iOS
+                    // `allowsHitTesting`).
+                    Modifier.pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                awaitPointerEvent(PointerEventPass.Initial)
+                                    .changes
+                                    .forEach { it.consume() }
+                            }
+                        }
+                    }
+                },
+            ),
+    ) {
+        content()
+    }
+}
+
 /** The scrubber + the elapsed/duration labels (monospaced digits). */
 @Composable
-private fun Scrubber(store: AmphoraStore, onOpenLyrics: () -> Unit) {
+private fun Scrubber(
+    store: AmphoraStore,
+    onOpenLyrics: () -> Unit,
+    showsLyricStrip: Boolean = true,
+) {
     val palette = ArtworkThemeController.colors
     val elapsed by store.player.elapsed.collectAsState()
     val duration by store.player.duration.collectAsState()
@@ -1031,8 +1130,12 @@ private fun Scrubber(store: AmphoraStore, onOpenLyrics: () -> Unit) {
     ) {
         // BitChord's strip: the sung line rides above the scrubber
         // while the lyrics panel is closed — tapping it opens the
-        // lyrics. Nothing renders while there are no lyrics.
-        CurrentLyricStrip(store = store, onOpenLyrics = onOpenLyrics)
+        // lyrics. Nothing renders while there are no lyrics. The
+        // lyrics panel shows the words already, so the strip stays
+        // out of the way there.
+        if (showsLyricStrip) {
+            CurrentLyricStrip(store = store, onOpenLyrics = onOpenLyrics)
+        }
         PlayerScrubber(
             elapsed = elapsed,
             duration = duration,
