@@ -39,6 +39,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.EaseInOut
+import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
@@ -259,13 +260,32 @@ fun NowPlayingView(
         areControlsHidden = areLyricsControlsHidden,
     )
 
+    // The way out (the iOS `isCoverReturning`): while the cover flies
+    // back to the mini player, the rest of the player fades away — the
+    // cover is the only thing that should still be moving, so the
+    // chrome, the room and the title go with it.
+    val isCoverReturning = flightController?.state == CoverFlightState.Returning
+    val chromeAlpha by animateFloatAsState(
+        targetValue = if (isCoverReturning) 0f else 1f,
+        animationSpec = tween(
+            durationMillis = PlayerPanel.CHROME_FADE_MS,
+            easing = EaseOut,
+        ),
+        label = "chrome-fade",
+    )
+
     Box(
         modifier = Modifier.fillMaxSize(),
     ) {
         // The room the cover lights (iOS's `MeshBackdrop`): an
         // artwork-driven mesh — the palette's deep stops carry the
         // floor, the accent pools as the light.
-        MeshBackdrop(colors = palette, modifier = Modifier.fillMaxSize())
+        MeshBackdrop(
+            colors = palette,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer { alpha = chromeAlpha },
+        )
         Column(modifier = Modifier.fillMaxSize()) {
             // The toolbar (iOS: leading ellipsis menu, inline
             // navigationTitle, trailing Done; lyrics + AirPlay arrive
@@ -273,7 +293,10 @@ fun NowPlayingView(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                    // The title and the buttons go with the room when
+                    // the cover flies back (the iOS `isCoverReturning`).
+                    .graphicsLayer { alpha = chromeAlpha },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box {
@@ -491,67 +514,75 @@ fun NowPlayingView(
                             onUserInteraction = { noteLyricsInteraction() },
                         )
                     }
-                    // "Car Audio" — the route stays on screen while the
-                    // words are up: in the iOS the route indicator is a
-                    // sibling of the flexible region, not part of it,
-                    // so the handover is still visible in the lyrics
-                    // mode.
-                    RouteIndicator(store)
-                    // The scrubber stays in the lyrics mode (iOS): the
-                    // song's place is visible while the words are read.
-                    // A live stream has no timeline — the LIVE badge
-                    // takes its place.
-                    if (!current.isRadio) {
+                    // Everything below the region fades as one group
+                    // when the cover flies back (the iOS's group under
+                    // `mainRegion`).
+                    Column(
+                        modifier = Modifier.graphicsLayer { alpha = chromeAlpha },
+                        verticalArrangement = Arrangement.spacedBy(20.dp),
+                    ) {
+                        // "Car Audio" — the route stays on screen while
+                        // the words are up: in the iOS the route
+                        // indicator is a sibling of the flexible region,
+                        // not part of it, so the handover is still
+                        // visible in the lyrics mode.
+                        RouteIndicator(store)
+                        // The scrubber stays in the lyrics mode (iOS): the
+                        // song's place is visible while the words are read.
+                        // A live stream has no timeline — the LIVE badge
+                        // takes its place.
+                        if (!current.isRadio) {
+                            LyricsChrome(visible = lyricsControlsVisible) {
+                                Scrubber(
+                                    store = store,
+                                    onOpenLyrics = {},
+                                    showsLyricStrip = false,
+                                )
+                            }
+                        }
                         LyricsChrome(visible = lyricsControlsVisible) {
-                            Scrubber(
+                            PlayerControls(
                                 store = store,
-                                onOpenLyrics = {},
-                                showsLyricStrip = false,
+                                track = current,
+                                playing = playing,
+                                haptics = haptics,
+                                draftVolume = draftVolume,
+                                onVolumeLive = { draftVolume = it },
+                                onVolumeSettled = { live ->
+                                    store.send(AmphoraStore.Intent.SetPlaybackVolume(live))
+                                    draftVolume = null
+                                },
                             )
                         }
-                    }
-                    LyricsChrome(visible = lyricsControlsVisible) {
-                        PlayerControls(
-                            store = store,
-                            track = current,
-                            playing = playing,
-                            haptics = haptics,
-                            draftVolume = draftVolume,
-                            onVolumeLive = { draftVolume = it },
-                            onVolumeSettled = { live ->
-                                store.send(AmphoraStore.Intent.SetPlaybackVolume(live))
-                                draftVolume = null
+                        PlayerDock(
+                            isShowingLyrics = isShowingLyrics,
+                            isShowingQueue = isShowingQueue,
+                            showsLyrics = showsLyricsToggle,
+                            showsQueue = !current.isRadio,
+                            sleepTimerLabel = if (store.sleepTimer.isOff) null else store.sleepTimerLabel,
+                            onToggleLyrics = {
+                                isShowingLyrics = !isShowingLyrics
+                                if (isShowingLyrics) isShowingQueue = false
                             },
+                            onToggleQueue = {
+                                isShowingQueue = !isShowingQueue
+                                if (isShowingQueue) isShowingLyrics = false
+                            },
+                            onSleepTimer = { isShowingSleepTimer = true },
+                            modifier = Modifier.padding(bottom = 16.dp),
                         )
-                    }
-                    PlayerDock(
-                        isShowingLyrics = isShowingLyrics,
-                        isShowingQueue = isShowingQueue,
-                        showsLyrics = showsLyricsToggle,
-                        showsQueue = !current.isRadio,
-                        sleepTimerLabel = if (store.sleepTimer.isOff) null else store.sleepTimerLabel,
-                        onToggleLyrics = {
-                            isShowingLyrics = !isShowingLyrics
-                            if (isShowingLyrics) isShowingQueue = false
-                        },
-                        onToggleQueue = {
-                            isShowingQueue = !isShowingQueue
-                            if (isShowingQueue) isShowingLyrics = false
-                        },
-                        onSleepTimer = { isShowingSleepTimer = true },
-                        modifier = Modifier.padding(bottom = 16.dp),
-                    )
-                    Confirmation(store)
-                    if (errorMessage != null) {
-                        Text(
-                            text = errorMessage.orEmpty(),
-                            fontSize = 13.sp,
-                            color = Color(0xFFFFD60A),
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 24.dp, vertical = 8.dp),
-                        )
+                        Confirmation(store)
+                        if (errorMessage != null) {
+                            Text(
+                                text = errorMessage.orEmpty(),
+                                fontSize = 13.sp,
+                                color = Color(0xFFFFD60A),
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 24.dp, vertical = 8.dp),
+                            )
+                        }
                     }
                 }
             } else {
@@ -622,63 +653,71 @@ fun NowPlayingView(
                             )
                         }
                     }
-                    TrackHeader(store, current)
-                    // "Car Audio" — where the audio is actually going,
-                    // whenever that is not the phone's own speaker (the
-                    // iOS route indicator).
-                    RouteIndicator(store)
-                    // A live stream has no timeline — a dead
-                    // zero-length scrubber would only look broken. The
-                    // LIVE badge takes its place (in PlayerControls).
-                    if (!current.isRadio) {
-                        Scrubber(
+                    // Everything below the region fades as one group
+                    // when the cover flies back (the iOS's group under
+                    // `mainRegion`).
+                    Column(
+                        modifier = Modifier.graphicsLayer { alpha = chromeAlpha },
+                        verticalArrangement = Arrangement.spacedBy(20.dp),
+                    ) {
+                        TrackHeader(store, current)
+                        // "Car Audio" — where the audio is actually going,
+                        // whenever that is not the phone's own speaker (the
+                        // iOS route indicator).
+                        RouteIndicator(store)
+                        // A live stream has no timeline — a dead
+                        // zero-length scrubber would only look broken. The
+                        // LIVE badge takes its place (in PlayerControls).
+                        if (!current.isRadio) {
+                            Scrubber(
+                                store = store,
+                                onOpenLyrics = {
+                                    isShowingLyrics = true
+                                    isShowingQueue = false
+                                },
+                            )
+                        }
+                        PlayerControls(
                             store = store,
-                            onOpenLyrics = {
-                                isShowingLyrics = true
-                                isShowingQueue = false
+                            track = current,
+                            playing = playing,
+                            haptics = haptics,
+                            draftVolume = draftVolume,
+                            onVolumeLive = { draftVolume = it },
+                            onVolumeSettled = { live ->
+                                store.send(AmphoraStore.Intent.SetPlaybackVolume(live))
+                                draftVolume = null
                             },
                         )
-                    }
-                    PlayerControls(
-                        store = store,
-                        track = current,
-                        playing = playing,
-                        haptics = haptics,
-                        draftVolume = draftVolume,
-                        onVolumeLive = { draftVolume = it },
-                        onVolumeSettled = { live ->
-                            store.send(AmphoraStore.Intent.SetPlaybackVolume(live))
-                            draftVolume = null
-                        },
-                    )
-                    PlayerDock(
-                        isShowingLyrics = isShowingLyrics,
-                        isShowingQueue = isShowingQueue,
-                        showsLyrics = showsLyricsToggle,
-                        showsQueue = !current.isRadio,
-                        sleepTimerLabel = if (store.sleepTimer.isOff) null else store.sleepTimerLabel,
-                        onToggleLyrics = {
-                            isShowingLyrics = !isShowingLyrics
-                            if (isShowingLyrics) isShowingQueue = false
-                        },
-                        onToggleQueue = {
-                            isShowingQueue = !isShowingQueue
-                            if (isShowingQueue) isShowingLyrics = false
-                        },
-                        onSleepTimer = { isShowingSleepTimer = true },
-                        modifier = Modifier.padding(bottom = 16.dp),
-                    )
-                    Confirmation(store)
-                    if (errorMessage != null) {
-                        Text(
-                            text = errorMessage.orEmpty(),
-                            fontSize = 13.sp,
-                            color = Color(0xFFFFD60A),
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 24.dp, vertical = 8.dp),
+                        PlayerDock(
+                            isShowingLyrics = isShowingLyrics,
+                            isShowingQueue = isShowingQueue,
+                            showsLyrics = showsLyricsToggle,
+                            showsQueue = !current.isRadio,
+                            sleepTimerLabel = if (store.sleepTimer.isOff) null else store.sleepTimerLabel,
+                            onToggleLyrics = {
+                                isShowingLyrics = !isShowingLyrics
+                                if (isShowingLyrics) isShowingQueue = false
+                            },
+                            onToggleQueue = {
+                                isShowingQueue = !isShowingQueue
+                                if (isShowingQueue) isShowingLyrics = false
+                            },
+                            onSleepTimer = { isShowingSleepTimer = true },
+                            modifier = Modifier.padding(bottom = 16.dp),
                         )
+                        Confirmation(store)
+                        if (errorMessage != null) {
+                            Text(
+                                text = errorMessage.orEmpty(),
+                                fontSize = 13.sp,
+                                color = Color(0xFFFFD60A),
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 24.dp, vertical = 8.dp),
+                            )
+                        }
                     }
                 }
             }

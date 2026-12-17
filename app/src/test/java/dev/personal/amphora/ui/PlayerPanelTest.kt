@@ -23,6 +23,11 @@ class PlayerPanelTest {
     }
 
     @Test
+    fun theChromeFadesOverAQuarterSecond() {
+        assertEquals(250, PlayerPanel.CHROME_FADE_MS)
+    }
+
+    @Test
     fun theCurveIsTheIosTimingCurve() {
         // The control points are (0.215, 0.61) and (0.355, 1); the
         // curve runs from (0, 0) to (1, 1) and climbs early.

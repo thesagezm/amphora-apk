@@ -27,6 +27,13 @@ object PlayerPanel {
     const val ARTWORK_SCALE: Float = 0.96f
 
     /**
+     * The chrome's fade on the way out (the iOS `isCoverReturning`):
+     * the cover flies back to the mini player while the room, the
+     * title and the controls fade away — 0.25 s, ease-out.
+     */
+    const val CHROME_FADE_MS: Int = 250
+
+    /**
      * The curve the panels ride on (the iOS timing curve
      * 0.215, 0.61, 0.355, 1).
      */

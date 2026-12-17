@@ -15,7 +15,7 @@ before porting any view).
 ## Current Milestone
 
 **A9** — robustness & parity pass (session-expiry soak, offline states,
-accessibility, output switching, device demo checklist). **A9.1–A9.33
+accessibility, output switching, device demo checklist). **A9.1–A9.34
 landed (2026-12-14): the playback-command fix + the silence-proofing
 + the diagnostics playback line + the gate's regression test + the
 engine-recovery path + the playback-surface accessibility pass + the
@@ -75,15 +75,17 @@ reader stops touching the words), and the player's flexible region
 rides between the artwork and the Up Next panel on the iOS curve (the
 panels rise from the bottom while the artwork sinks away to 96 %), and
 the route capsule stays on screen while the lyrics are up (the iOS
-keeps it outside the flexible region). The device demo checklist is
-the last piece, and it is the user's to run.
+keeps it outside the flexible region), and the player's chrome fades
+away while the cover flies back to the mini player (the iOS's way out:
+the cover is the only thing that should still be moving). The device
+demo checklist is the last piece, and it is the user's to run.
 
 ## Queue (pending, in order)
 
 - **A9.27 — the device demo checklist** (user-confirmed only): the
   checklist in the A4 verification item below, run on the user's phone
   against the CI APK artifact.
-- **A9.34 — the artwork ↔ lyrics ride** (iOS): the Android port still
+- **A9.35 — the artwork ↔ lyrics ride** (iOS): the Android port still
   swaps the flexible region between the artwork and the lyrics panel
   instantly (the queue's ride landed in A9.32); iOS rides both on the
   same `PlayerDock.panelAnimation` curve (the lyrics rise from the
@@ -203,6 +205,19 @@ the last piece, and it is the user's to run.
   `Amphora/UI/*` for every view's design).
 
 ## Log
+
+- 2026-12-17 — **A9.34 landed — the chrome fades as the cover flies
+  back (the iOS `isCoverReturning`)**: in the iOS the cover's way out is
+  the only thing still moving — the mesh room, the title, the toolbar
+  and the whole group under the artwork fade away over a quarter of a
+  second while the cover travels to the mini player. The Android port
+  kept the full player on screen until the sheet vanished, so the
+  chrome and the cover competed for attention on the way out. Ported:
+  the returning flag (read from the flight's own state), the chrome's
+  fade (0.25 s, ease-out), the room's fade, the toolbar's fade (the
+  title with it) and the group under the region as one group — the
+  cover itself is never faded, because it is the thing travelling.
+  The rules are unit-tested (1 new test). `:app` is 115 tests.
 
 - 2026-12-17 — **A9.33 landed — the route stays on screen in the
   lyrics mode**: in the iOS the route indicator is a sibling of the
