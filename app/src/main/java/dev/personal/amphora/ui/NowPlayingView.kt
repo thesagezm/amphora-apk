@@ -47,6 +47,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateOffsetAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -62,6 +63,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -124,6 +126,7 @@ import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -131,6 +134,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.personal.amphora.store.AmphoraStore
@@ -166,6 +170,12 @@ fun NowPlayingView(
     // region, and the lyrics panel and the queue panel are exclusive —
     // one panel at a time (iOS's rule).
     var isShowingQueue by remember { mutableStateOf(false) }
+    // The flexible region's state (the iOS's `mainRegion`): the
+    // artwork, the lyrics panel or the queue panel — one at a time.
+    val region = PlayerPanel.region(
+        isShowingLyrics = isShowingLyrics,
+        isShowingQueue = isShowingQueue,
+    )
     // The lyrics idle clock (iOS's `lyricsIdleTask`): while the lyrics
     // are up, the chrome — the scrubber and the transport — fades away
     // after five seconds without a touch, and comes back on the next
@@ -499,224 +509,209 @@ fun NowPlayingView(
             val current = track
             if (current == null) {
                 NothingPlaying()
-            } else if (isShowingLyrics) {
-                // The lyrics panel scrolls itself; the transport stays
-                // fixed (iOS: VStack { LyricsPanel; playerControls }).
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(top = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(20.dp),
-                ) {
-                    Box(modifier = Modifier.weight(1f)) {
-                        LyricsPanel(
-                            store = store,
-                            onUserInteraction = { noteLyricsInteraction() },
-                        )
+            } else {
+                // One fixed stack (the iOS's ScrollView + VStack): the
+                // flexible region — the artwork, the lyrics panel or the
+                // queue panel, one at a time — and the controls below it
+                // as siblings. The controls never move independently of
+                // the region, and the region never takes height from the
+                // controls (the iOS's fixed-stack property).
+                BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                    // The controls' own height, measured: the lyrics
+                    // panel takes exactly the room the controls leave
+                    // (the iOS's flexible region). The track's header
+                    // is measured apart, because the lyrics mode hides
+                    // it — the room it takes belongs to the panel.
+                    var controlsHeight by remember { mutableStateOf(0) }
+                    var headerHeight by remember { mutableStateOf(0) }
+                    val density = LocalDensity.current
+                    val lyricsHeight = with(density) {
+                        val chrome = controlsHeight.toDp() -
+                            if (region == PlayerRegion.Lyrics) 0.dp else headerHeight.toDp()
+                        (maxHeight - chrome - 20.dp).coerceAtLeast(180.dp)
                     }
-                    // Everything below the region fades as one group
-                    // when the cover flies back (the iOS's group under
-                    // `mainRegion`).
                     Column(
-                        modifier = Modifier.graphicsLayer { alpha = chromeAlpha },
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(top = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(20.dp),
                     ) {
-                        // "Car Audio" — the route stays on screen while
-                        // the words are up: in the iOS the route
-                        // indicator is a sibling of the flexible region,
-                        // not part of it, so the handover is still
-                        // visible in the lyrics mode.
-                        RouteIndicator(store)
-                        // The scrubber stays in the lyrics mode (iOS): the
-                        // song's place is visible while the words are read.
-                        // A live stream has no timeline — the LIVE badge
-                        // takes its place.
-                        if (!current.isRadio) {
-                            LyricsChrome(visible = lyricsControlsVisible) {
-                                Scrubber(
+                        // The flexible region (the iOS's `mainRegion`):
+                        // the artwork, the lyrics or the queue — one at
+                        // a time, swapping in place on the iOS's panel
+                        // curve: the panels rise from the bottom while
+                        // the artwork sinks away.
+                        AnimatedContent(
+                            targetState = region,
+                            transitionSpec = {
+                                val fadeRide = tween<Float>(
+                                    durationMillis = PlayerPanel.ANIMATION_MS,
+                                    easing = PlayerPanel.Easing,
+                                )
+                                val slideRide = tween<IntOffset>(
+                                    durationMillis = PlayerPanel.ANIMATION_MS,
+                                    easing = PlayerPanel.Easing,
+                                )
+                                val panelIn = slideInVertically(animationSpec = slideRide) { it } +
+                                    fadeIn(animationSpec = fadeRide)
+                                val panelOut = slideOutVertically(animationSpec = slideRide) { it } +
+                                    fadeOut(animationSpec = fadeRide)
+                                val artworkIn = scaleIn(
+                                    initialScale = PlayerPanel.ARTWORK_SCALE,
+                                    animationSpec = fadeRide,
+                                ) + fadeIn(animationSpec = fadeRide)
+                                val artworkOut = scaleOut(
+                                    targetScale = PlayerPanel.ARTWORK_SCALE,
+                                    animationSpec = fadeRide,
+                                ) + fadeOut(animationSpec = fadeRide)
+                                val transform = if (targetState == PlayerRegion.Artwork) {
+                                    // The cover comes back: it scales up
+                                    // from 96 % while the panel sinks.
+                                    artworkIn togetherWith panelOut
+                                } else {
+                                    // A panel takes the cover's place: it
+                                    // rises from the bottom while the
+                                    // cover sinks away.
+                                    panelIn togetherWith artworkOut
+                                }
+                                // The region's height changes with the
+                                // content — the iOS reflows the controls
+                                // at once, so the size jumps too.
+                                transform.using(
+                                    SizeTransform(
+                                        clip = false,
+                                        sizeAnimationSpec = { _, _ -> snap<IntSize>() },
+                                    ),
+                                )
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = "main-region",
+                        ) { showing ->
+                            when (showing) {
+                                PlayerRegion.Artwork -> Artwork(
                                     store = store,
-                                    onOpenLyrics = {},
-                                    showsLyricStrip = false,
+                                    track = current,
+                                    flight = flightController,
+                                    isPlaying = playing,
+                                    onSkip = {
+                                        store.send(AmphoraStore.Intent.SkipToNext)
+                                    },
+                                    onCollapse = {
+                                        // The artwork collapses into the
+                                        // queue panel (the iOS `sleeveGesture`).
+                                        isShowingQueue = true
+                                        isShowingLyrics = false
+                                    },
+                                )
+
+                                PlayerRegion.Lyrics -> Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(lyricsHeight),
+                                ) {
+                                    LyricsPanel(
+                                        store = store,
+                                        onUserInteraction = { noteLyricsInteraction() },
+                                    )
+                                }
+
+                                PlayerRegion.Queue -> PlayerQueuePanel(
+                                    store = store,
+                                    modifier = Modifier.padding(horizontal = 20.dp),
                                 )
                             }
                         }
-                        LyricsChrome(visible = lyricsControlsVisible) {
-                            PlayerControls(
-                                store = store,
-                                track = current,
-                                playing = playing,
-                                haptics = haptics,
-                                draftVolume = draftVolume,
-                                onVolumeLive = { draftVolume = it },
-                                onVolumeSettled = { live ->
-                                    store.send(AmphoraStore.Intent.SetPlaybackVolume(live))
-                                    draftVolume = null
-                                },
-                            )
-                        }
-                        PlayerDock(
-                            isShowingLyrics = isShowingLyrics,
-                            isShowingQueue = isShowingQueue,
-                            showsLyrics = showsLyricsToggle,
-                            showsQueue = !current.isRadio,
-                            sleepTimerLabel = if (store.sleepTimer.isOff) null else store.sleepTimerLabel,
-                            onToggleLyrics = {
-                                isShowingLyrics = !isShowingLyrics
-                                if (isShowingLyrics) isShowingQueue = false
-                            },
-                            onToggleQueue = {
-                                isShowingQueue = !isShowingQueue
-                                if (isShowingQueue) isShowingLyrics = false
-                            },
-                            onSleepTimer = { isShowingSleepTimer = true },
-                            modifier = Modifier.padding(bottom = 16.dp),
-                        )
-                        Confirmation(store)
-                        if (errorMessage != null) {
-                            Text(
-                                text = errorMessage.orEmpty(),
-                                fontSize = 13.sp,
-                                color = Color(0xFFFFD60A),
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 24.dp, vertical = 8.dp),
-                            )
-                        }
-                    }
-                }
-            } else {
-                // One fixed stack, Apple-Music-shaped: the artwork and
-                // the controls are children of the same layout; when
-                // everything fits nothing scrolls (the iOS ScrollView
-                // scrolls only when content overflows).
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .padding(top = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(20.dp),
-                ) {
-                    // The flexible region: the artwork, or the frosted
-                    // queue panel in its place (iOS's `mainRegion`).
-                    // Playback continues underneath either way.
-                    //
-                    // The swap rides the iOS's panel curve: the queue
-                    // rises from the bottom while the artwork shrinks
-                    // away (the iOS `mainRegion` transitions).
-                    AnimatedContent(
-                        targetState = isShowingQueue,
-                        transitionSpec = {
-                            val fadeRide = tween<Float>(
-                                durationMillis = PlayerPanel.ANIMATION_MS,
-                                easing = PlayerPanel.Easing,
-                            )
-                            val slideRide = tween<IntOffset>(
-                                durationMillis = PlayerPanel.ANIMATION_MS,
-                                easing = PlayerPanel.Easing,
-                            )
-                            val transform = if (targetState) {
-                                (slideInVertically(animationSpec = slideRide) { it } +
-                                    fadeIn(animationSpec = fadeRide)) togetherWith
-                                    (scaleOut(targetScale = PlayerPanel.ARTWORK_SCALE, animationSpec = fadeRide) +
-                                        fadeOut(animationSpec = fadeRide))
-                            } else {
-                                (scaleIn(initialScale = PlayerPanel.ARTWORK_SCALE, animationSpec = fadeRide) +
-                                    fadeIn(animationSpec = fadeRide)) togetherWith
-                                    (slideOutVertically(animationSpec = slideRide) { it } +
-                                    fadeOut(animationSpec = fadeRide))
+                        // Everything below the region: the track's header,
+                        // the route, the scrubber, the transport and the
+                        // dock. It fades as one group when the cover flies
+                        // back (the iOS's group under `mainRegion`).
+                        Column(
+                            modifier = Modifier
+                                .onSizeChanged { controlsHeight = it.height }
+                                .graphicsLayer { alpha = chromeAlpha },
+                            verticalArrangement = Arrangement.spacedBy(20.dp),
+                        ) {
+                            // The track's header — the words take its
+                            // place in the lyrics mode (the iOS hides it
+                            // there).
+                            if (region != PlayerRegion.Lyrics) {
+                                TrackHeader(
+                                    store = store,
+                                    track = current,
+                                    modifier = Modifier.onSizeChanged {
+                                        headerHeight = it.height
+                                    },
+                                )
                             }
-                            transform.using(SizeTransform(clip = false))
-                        },
-                        label = "main-region",
-                    ) { showingQueue ->
-                        if (showingQueue) {
-                            PlayerQueuePanel(
-                                store = store,
-                                modifier = Modifier.padding(horizontal = 20.dp),
-                            )
-                        } else {
-                            Artwork(
-                                store = store,
-                                track = current,
-                                flight = flightController,
-                                isPlaying = playing,
-                                onSkip = {
-                                    store.send(AmphoraStore.Intent.SkipToNext)
+                            // "Car Audio" — where the audio is actually going,
+                            // whenever that is not the phone's own speaker (the
+                            // iOS route indicator). It stays on screen in the
+                            // lyrics mode too: in the iOS the route indicator
+                            // is a sibling of the flexible region, not part
+                            // of it.
+                            RouteIndicator(store)
+                            // A live stream has no timeline — a dead
+                            // zero-length scrubber would only look broken. The
+                            // LIVE badge takes its place (in PlayerControls).
+                            if (!current.isRadio) {
+                                LyricsChrome(visible = lyricsControlsVisible) {
+                                    Scrubber(
+                                        store = store,
+                                        onOpenLyrics = {
+                                            isShowingLyrics = true
+                                            isShowingQueue = false
+                                        },
+                                        // The panel shows the words already,
+                                        // so the sung-line strip would only
+                                        // repeat them.
+                                        showsLyricStrip = region != PlayerRegion.Lyrics,
+                                    )
+                                }
+                            }
+                            LyricsChrome(visible = lyricsControlsVisible) {
+                                PlayerControls(
+                                    store = store,
+                                    track = current,
+                                    playing = playing,
+                                    haptics = haptics,
+                                    draftVolume = draftVolume,
+                                    onVolumeLive = { draftVolume = it },
+                                    onVolumeSettled = { live ->
+                                        store.send(AmphoraStore.Intent.SetPlaybackVolume(live))
+                                        draftVolume = null
+                                    },
+                                )
+                            }
+                            PlayerDock(
+                                isShowingLyrics = isShowingLyrics,
+                                isShowingQueue = isShowingQueue,
+                                showsLyrics = showsLyricsToggle,
+                                showsQueue = !current.isRadio,
+                                sleepTimerLabel = if (store.sleepTimer.isOff) null else store.sleepTimerLabel,
+                                onToggleLyrics = {
+                                    isShowingLyrics = !isShowingLyrics
+                                    if (isShowingLyrics) isShowingQueue = false
                                 },
-                                onCollapse = {
-                                    // The artwork collapses into the
-                                    // queue panel (the iOS `sleeveGesture`).
-                                    isShowingQueue = true
-                                    isShowingLyrics = false
+                                onToggleQueue = {
+                                    isShowingQueue = !isShowingQueue
+                                    if (isShowingQueue) isShowingLyrics = false
                                 },
+                                onSleepTimer = { isShowingSleepTimer = true },
+                                modifier = Modifier.padding(bottom = 16.dp),
                             )
-                        }
-                    }
-                    // Everything below the region fades as one group
-                    // when the cover flies back (the iOS's group under
-                    // `mainRegion`).
-                    Column(
-                        modifier = Modifier.graphicsLayer { alpha = chromeAlpha },
-                        verticalArrangement = Arrangement.spacedBy(20.dp),
-                    ) {
-                        TrackHeader(store, current)
-                        // "Car Audio" — where the audio is actually going,
-                        // whenever that is not the phone's own speaker (the
-                        // iOS route indicator).
-                        RouteIndicator(store)
-                        // A live stream has no timeline — a dead
-                        // zero-length scrubber would only look broken. The
-                        // LIVE badge takes its place (in PlayerControls).
-                        if (!current.isRadio) {
-                            Scrubber(
-                                store = store,
-                                onOpenLyrics = {
-                                    isShowingLyrics = true
-                                    isShowingQueue = false
-                                },
-                            )
-                        }
-                        PlayerControls(
-                            store = store,
-                            track = current,
-                            playing = playing,
-                            haptics = haptics,
-                            draftVolume = draftVolume,
-                            onVolumeLive = { draftVolume = it },
-                            onVolumeSettled = { live ->
-                                store.send(AmphoraStore.Intent.SetPlaybackVolume(live))
-                                draftVolume = null
-                            },
-                        )
-                        PlayerDock(
-                            isShowingLyrics = isShowingLyrics,
-                            isShowingQueue = isShowingQueue,
-                            showsLyrics = showsLyricsToggle,
-                            showsQueue = !current.isRadio,
-                            sleepTimerLabel = if (store.sleepTimer.isOff) null else store.sleepTimerLabel,
-                            onToggleLyrics = {
-                                isShowingLyrics = !isShowingLyrics
-                                if (isShowingLyrics) isShowingQueue = false
-                            },
-                            onToggleQueue = {
-                                isShowingQueue = !isShowingQueue
-                                if (isShowingQueue) isShowingLyrics = false
-                            },
-                            onSleepTimer = { isShowingSleepTimer = true },
-                            modifier = Modifier.padding(bottom = 16.dp),
-                        )
-                        Confirmation(store)
-                        if (errorMessage != null) {
-                            Text(
-                                text = errorMessage.orEmpty(),
-                                fontSize = 13.sp,
-                                color = Color(0xFFFFD60A),
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 24.dp, vertical = 8.dp),
-                            )
+                            Confirmation(store)
+                            if (errorMessage != null) {
+                                Text(
+                                    text = errorMessage.orEmpty(),
+                                    fontSize = 13.sp,
+                                    color = Color(0xFFFFD60A),
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 24.dp, vertical = 8.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -1039,12 +1034,16 @@ private fun Artwork(
  * station stays visible beneath it ("on <station>").
  */
 @Composable
-private fun TrackHeader(store: AmphoraStore, track: Track) {
+private fun TrackHeader(
+    store: AmphoraStore,
+    track: Track,
+    modifier: Modifier = Modifier,
+) {
     val palette = ArtworkThemeController.colors
     // A radio stream's identified song owns the header.
     val song = if (track.isRadio) store.radioNowPlaying else null
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 28.dp),
         verticalAlignment = Alignment.Top,

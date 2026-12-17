@@ -15,7 +15,7 @@ before porting any view).
 ## Current Milestone
 
 **A9** — robustness & parity pass (session-expiry soak, offline states,
-accessibility, output switching, device demo checklist). **A9.1–A9.34
+accessibility, output switching, device demo checklist). **A9.1–A9.35
 landed (2026-12-14): the playback-command fix + the silence-proofing
 + the diagnostics playback line + the gate's regression test + the
 engine-recovery path + the playback-surface accessibility pass + the
@@ -77,20 +77,21 @@ panels rise from the bottom while the artwork sinks away to 96 %), and
 the route capsule stays on screen while the lyrics are up (the iOS
 keeps it outside the flexible region), and the player's chrome fades
 away while the cover flies back to the mini player (the iOS's way out:
-the cover is the only thing that should still be moving). The device
-demo checklist is the last piece, and it is the user's to run.
+the cover is the only thing that should still be moving). The player's
+flexible region is now one slot with three faces (the cover, the
+lyrics and the Up Next panel), and the controls live below it as
+siblings — the iOS's `mainRegion`. The device demo checklist is the
+last piece, and it is the user's to run.
 
 ## Queue (pending, in order)
 
 - **A9.27 — the device demo checklist** (user-confirmed only): the
   checklist in the A4 verification item below, run on the user's phone
   against the CI APK artifact.
-- **A9.35 — the artwork ↔ lyrics ride** (iOS): the Android port still
-  swaps the flexible region between the artwork and the lyrics panel
-  instantly (the queue's ride landed in A9.32); iOS rides both on the
-  same `PlayerDock.panelAnimation` curve (the lyrics rise from the
-  bottom, the artwork scales away), with the controls shared as
-  siblings so nothing doubles during the swap.
+- **A9.36 — the mini-player's own chrome** (iOS): the iOS's pill
+  carries the station's name under the song and a small "on <station>"
+  line while a radio stream is identified; the Android pill carries
+  the song's title and artist only.
 - **A7 verification (user)**: Radio tab → Discover → Popular loads;
   search finds stations; tap a station → audio starts, the row
   highlights, the mini-player shows the station tile; LIVE badge
@@ -205,6 +206,25 @@ demo checklist is the last piece, and it is the user's to run.
   `Amphora/UI/*` for every view's design).
 
 ## Log
+
+- 2026-12-17 — **A9.35 landed — the flexible region rides (the iOS
+  `mainRegion`)**: the player's flexible region is now one slot with
+  three faces — the cover, the lyrics panel and the Up Next panel —
+  and the controls live below it as siblings. In the Android port the
+  lyrics mode and the cover mode were two separate layouts, so the
+  lyrics appeared with a cut and the cover's controls could never
+  share the stage with the panel's. Ported: the region as one
+  `AnimatedContent` over the three faces, the iOS's transitions for
+  all of them (a panel rises from the bottom while the cover sinks to
+  96 %, the cover scales back up when it returns), the region's height
+  taken from the measured chrome (the lyrics panel takes exactly the
+  room the controls leave — the iOS's "the slot yields height to the
+  controls, never the reverse"), the track header hidden in the
+  lyrics mode (the iOS hides it there), the track header's height
+  measured apart so the panel can claim its room, the controls shared
+  by every face, and the region's size jumping with the content (the
+  iOS reflows the controls at once). The rules are unit-tested (2 new
+  tests). `:app` is 117 tests.
 
 - 2026-12-17 — **A9.34 landed — the chrome fades as the cover flies
   back (the iOS `isCoverReturning`)**: in the iOS the cover's way out is

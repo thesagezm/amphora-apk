@@ -28,6 +28,32 @@ class PlayerPanelTest {
     }
 
     @Test
+    fun theCoverOwnsTheRegionWhenNoPanelIsOpen() {
+        assertEquals(
+            PlayerRegion.Artwork,
+            PlayerPanel.region(isShowingLyrics = false, isShowingQueue = false),
+        )
+    }
+
+    @Test
+    fun thePanelsAreExclusive() {
+        assertEquals(
+            PlayerRegion.Lyrics,
+            PlayerPanel.region(isShowingLyrics = true, isShowingQueue = false),
+        )
+        assertEquals(
+            PlayerRegion.Queue,
+            PlayerPanel.region(isShowingLyrics = false, isShowingQueue = true),
+        )
+        // The lyrics win when both are asked for: the region's face is
+        // one at a time, never two.
+        assertEquals(
+            PlayerRegion.Lyrics,
+            PlayerPanel.region(isShowingLyrics = true, isShowingQueue = true),
+        )
+    }
+
+    @Test
     fun theCurveIsTheIosTimingCurve() {
         // The control points are (0.215, 0.61) and (0.355, 1); the
         // curve runs from (0, 0) to (1, 1) and climbs early.

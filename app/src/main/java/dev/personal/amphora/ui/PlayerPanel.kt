@@ -27,6 +27,16 @@ object PlayerPanel {
     const val ARTWORK_SCALE: Float = 0.96f
 
     /**
+     * Which panel owns the flexible region (the iOS's `mainRegion`):
+     * the cover, the lyrics or the queue — one at a time.
+     */
+    fun region(isShowingLyrics: Boolean, isShowingQueue: Boolean): PlayerRegion = when {
+        isShowingLyrics -> PlayerRegion.Lyrics
+        isShowingQueue -> PlayerRegion.Queue
+        else -> PlayerRegion.Artwork
+    }
+
+    /**
      * The chrome's fade on the way out (the iOS `isCoverReturning`):
      * the cover flies back to the mini player while the room, the
      * title and the controls fade away — 0.25 s, ease-out.
@@ -38,4 +48,19 @@ object PlayerPanel {
      * 0.215, 0.61, 0.355, 1).
      */
     val Easing = CubicBezierEasing(0.215f, 0.61f, 0.355f, 1f)
+}
+
+/**
+ * The flexible region's three faces (the iOS's `mainRegion`): the
+ * cover, the lyrics panel and the queue panel.
+ */
+enum class PlayerRegion {
+    /** The cover — the region's own face. */
+    Artwork,
+
+    /** The lyrics panel. */
+    Lyrics,
+
+    /** The queue panel ("Up Next"). */
+    Queue,
 }
