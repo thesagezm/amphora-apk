@@ -491,6 +491,12 @@ fun NowPlayingView(
                             onUserInteraction = { noteLyricsInteraction() },
                         )
                     }
+                    // "Car Audio" — the route stays on screen while the
+                    // words are up: in the iOS the route indicator is a
+                    // sibling of the flexible region, not part of it,
+                    // so the handover is still visible in the lyrics
+                    // mode.
+                    RouteIndicator(store)
                     // The scrubber stays in the lyrics mode (iOS): the
                     // song's place is visible while the words are read.
                     // A live stream has no timeline — the LIVE badge
