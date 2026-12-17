@@ -15,7 +15,7 @@ before porting any view).
 ## Current Milestone
 
 **A9** — robustness & parity pass (session-expiry soak, offline states,
-accessibility, output switching, device demo checklist). **A9.1–A9.29
+accessibility, output switching, device demo checklist). **A9.1–A9.30
 landed (2026-12-14): the playback-command fix + the silence-proofing
 + the diagnostics playback line + the gate's regression test + the
 engine-recovery path + the playback-surface accessibility pass + the
@@ -66,18 +66,21 @@ song draws the iOS filling dots. The mini-player's gestures have landed
 too (the iOS `cardGesture`: a leftward swipe skips, an upward pull
 opens the full player, and the pill rides the finger on a damped
 rubber-band), along with its chrome (the edge fade over the title, and
-the spinner while the stream resolves). The device demo checklist is
-the last piece, and it is the user's to run.
+the spinner while the stream resolves). The full player's cover is a
+sleeve now too (the iOS `sleeveGesture`: the damped follow, the
+pause-shrink, the fling that skips and the downward drag that
+collapses the artwork into the Up Next panel). The device demo
+checklist is the last piece, and it is the user's to run.
 
 ## Queue (pending, in order)
 
 - **A9.27 — the device demo checklist** (user-confirmed only): the
   checklist in the A4 verification item below, run on the user's phone
   against the CI APK artifact.
-- **A9.30 — the player's surfaces, swept one by one** (iOS): the
-  mini-player is now fully ported; the next candidates are the full
-  player's own gestures (the iOS `sleeveGesture`: the drag that
-  dismisses the player) and the remaining player chrome.
+- **A9.31 — the queue panel's ride** (iOS): the artwork and the Up
+  Next panel swap places instantly in the Android port; iOS rides them
+  on the `PlayerDock.panelAnimation` curve (0.215, 0.61, 0.355, 1 over
+  0.42 s).
 - **A7 verification (user)**: Radio tab → Discover → Popular loads;
   search finds stations; tap a station → audio starts, the row
   highlights, the mini-player shows the station tile; LIVE badge
@@ -192,6 +195,22 @@ the last piece, and it is the user's to run.
   `Amphora/UI/*` for every view's design).
 
 ## Log
+
+- 2026-12-17 — **A9.30 landed — the player's artwork sleeve (the iOS
+  `sleeveGesture` + BitChord's sleeve)**: the full player's cover is a
+  sleeve: it follows the finger at a third of the travel, shrinks a
+  touch while it is held, settles twelve percent smaller while the
+  music is paused, and answers two gestures when released — a leftward
+  fling skips to the next track, a downward drag collapses the artwork
+  into the Up Next panel. Both gestures are radio-aware (a live stream
+  has no next track and no queue). The Android cover was a static
+  image. Ported: the damped follow (the longer axis only, the vertical
+  travel clamped so the sleeve never rides up into the header), the
+  held scale (0.94), the pause-shrink (0.88 on the iOS 500 ms curve),
+  the flight's hold (the cover stays full size in flight, so the
+  measurements are not twelve percent small), the two thresholds (72 pt
+  to skip, 90 pt to collapse) and the haptics. The rules are
+  unit-tested (14 new tests). `:app` is 108 tests.
 
 - 2026-12-17 — **A9.29 landed — the pill's chrome (the edge fade + the
   buffering spinner)**: two small iOS details the Android pill was

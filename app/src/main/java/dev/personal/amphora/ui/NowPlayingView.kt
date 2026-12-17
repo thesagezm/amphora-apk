@@ -35,14 +35,21 @@
 package dev.personal.amphora.ui
 
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.EaseInOut
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateOffsetAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -98,9 +105,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
@@ -494,7 +505,21 @@ fun NowPlayingView(
                             modifier = Modifier.padding(horizontal = 20.dp),
                         )
                     } else {
-                        Artwork(store, current, flightController)
+                        Artwork(
+                            store = store,
+                            track = current,
+                            flight = flightController,
+                            isPlaying = playing,
+                            onSkip = {
+                                store.send(AmphoraStore.Intent.SkipToNext)
+                            },
+                            onCollapse = {
+                                // The artwork collapses into the
+                                // queue panel (the iOS `sleeveGesture`).
+                                isShowingQueue = true
+                                isShowingLyrics = false
+                            },
+                        )
                     }
                     TrackHeader(store, current)
                     // "Car Audio" — where the audio is actually going,
@@ -695,9 +720,13 @@ private fun Artwork(
     store: AmphoraStore,
     track: Track,
     flight: CoverFlightController?,
+    isPlaying: Boolean,
+    onSkip: () -> Unit,
+    onCollapse: () -> Unit,
 ) {
     val palette = ArtworkThemeController.colors
     val density = LocalDensity.current
+    val haptics = rememberHaptics()
     // The flight's transform: where the cover sits and how big it is,
     // relative to its own place in the player.
     val transform = flight?.transform ?: CoverFlightTransform()
@@ -711,10 +740,49 @@ private fun Artwork(
     val cornerRadius = with(density) {
         (flight?.cornerRadius(pillRadius, fullRadius) ?: fullRadius).toDp()
     }
+
+    // The sleeve (iOS's `artwork(for:)`): the cover follows the finger
+    // at a third of its travel, shrinks a touch while it is held, and
+    // settles twelve percent smaller while the music is paused.
+    val dragTarget = remember { mutableStateOf(Offset.Zero) }
+    val follow by animateOffsetAsState(
+        targetValue = dragTarget.value,
+        animationSpec = spring(
+            dampingRatio = 0.68f,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "sleeve-follow",
+    )
+    val isFlying = flight != null && flight.state != CoverFlightState.Settled
+    val restScale by animateFloatAsState(
+        targetValue = PlayerSleeve.scale(isPlaying = isPlaying, isFlying = isFlying),
+        animationSpec = tween(
+            durationMillis = PlayerSleeve.SLEEVE_ANIMATION_MS,
+            easing = CubicBezierEasing(0.215f, 0.61f, 0.355f, 1f),
+        ),
+        label = "sleeve-rest",
+    )
+    val heldScale by animateFloatAsState(
+        targetValue = if (dragTarget.value == Offset.Zero) 1f else PlayerSleeve.HELD_SCALE,
+        animationSpec = spring(
+            dampingRatio = 0.68f,
+            stiffness = Spring.StiffnessMediumLow,
+        ),
+        label = "sleeve-held",
+    )
+
     val framed: Modifier = Modifier
         .fillMaxWidth()
         .padding(horizontal = 28.dp)
         .aspectRatio(1f)
+        // The sleeve rides inside the flight's layer, so the two never
+        // fight over the cover's size.
+        .graphicsLayer {
+            scaleX = restScale * heldScale
+            scaleY = restScale * heldScale
+            translationX = follow.x
+            translationY = follow.y
+        }
         // The flight rides outside the sleeve's transforms, so the two
         // never fight over the cover's size. The layer is outside the
         // shadows on purpose: the shadow travels with the cover.
@@ -749,6 +817,52 @@ private fun Artwork(
                 }
             },
         )
+        // The sleeve's gestures (the iOS `sleeveGesture`): a leftward
+        // fling skips to the next track; a downward drag collapses the
+        // artwork into the queue panel. Both are radio-aware — a live
+        // stream has no next track and no queue.
+        .pointerInput(track.isRadio) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                var horizontal = 0f
+                var vertical = 0f
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                    if (change.changedToUpIgnoreConsumed()) {
+                        when (PlayerSleeve.action(horizontal, vertical, track.isRadio)) {
+                            PlayerSleeve.Action.Skip -> {
+                                haptics.medium()
+                                onSkip()
+                            }
+
+                            PlayerSleeve.Action.Collapse -> {
+                                haptics.light()
+                                onCollapse()
+                            }
+
+                            PlayerSleeve.Action.None -> Unit
+                        }
+                        dragTarget.value = Offset.Zero
+                        break
+                    }
+                    val delta = change.positionChange()
+                    if (delta != Offset.Zero) {
+                        horizontal += delta.x
+                        vertical += delta.y
+                        val travel = kotlin.math.hypot(horizontal, vertical)
+                        if (travel >= PlayerSleeve.MINIMUM_DISTANCE) {
+                            // The sleeve has claimed the drag: the
+                            // cover follows the finger, and the
+                            // player's scroll does not.
+                            change.consume()
+                            val follow = PlayerSleeve.follow(horizontal, vertical)
+                            dragTarget.value = Offset(follow.x, follow.y)
+                        }
+                    }
+                }
+            }
+        }
     if (track.isRadio) {
         val songArtwork = store.radioSongArtwork
         if (songArtwork != null) {
