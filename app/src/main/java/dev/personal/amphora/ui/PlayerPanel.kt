@@ -1,0 +1,34 @@
+//
+//  PlayerPanel.kt
+//  app
+//
+//  Port of Amphora/UI/PlayerDock.swift's `panelAnimation` and of
+//  Amphora/UI/NowPlayingView.swift's `mainRegion` transitions — the
+//  player's flexible region rides between the artwork, the lyrics and
+//  the Up Next panel on one curve: the panels rise from the bottom
+//  while the artwork sinks away.
+//
+//  The values are pure, so they are testable without a device.
+//
+
+package dev.personal.amphora.ui
+
+import androidx.compose.animation.core.CubicBezierEasing
+
+/**
+ * The player's flexible region and the curve it rides on.
+ */
+object PlayerPanel {
+
+    /** The ride's length (the iOS `panelAnimation`, 420 ms). */
+    const val ANIMATION_MS: Int = 420
+
+    /** The artwork shrinks to this much as it sinks away (0.96). */
+    const val ARTWORK_SCALE: Float = 0.96f
+
+    /**
+     * The curve the panels ride on (the iOS timing curve
+     * 0.215, 0.61, 0.355, 1).
+     */
+    val Easing = CubicBezierEasing(0.215f, 0.61f, 0.355f, 1f)
+}

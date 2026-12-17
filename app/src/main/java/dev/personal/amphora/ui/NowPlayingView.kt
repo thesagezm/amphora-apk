@@ -34,7 +34,9 @@
 
 package dev.personal.amphora.ui
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.EaseInOut
 import androidx.compose.animation.core.RepeatMode
@@ -46,6 +48,13 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -120,6 +129,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.personal.amphora.store.AmphoraStore
@@ -553,27 +563,58 @@ fun NowPlayingView(
                     // The flexible region: the artwork, or the frosted
                     // queue panel in its place (iOS's `mainRegion`).
                     // Playback continues underneath either way.
-                    if (isShowingQueue) {
-                        PlayerQueuePanel(
-                            store = store,
-                            modifier = Modifier.padding(horizontal = 20.dp),
-                        )
-                    } else {
-                        Artwork(
-                            store = store,
-                            track = current,
-                            flight = flightController,
-                            isPlaying = playing,
-                            onSkip = {
-                                store.send(AmphoraStore.Intent.SkipToNext)
-                            },
-                            onCollapse = {
-                                // The artwork collapses into the
-                                // queue panel (the iOS `sleeveGesture`).
-                                isShowingQueue = true
-                                isShowingLyrics = false
-                            },
-                        )
+                    //
+                    // The swap rides the iOS's panel curve: the queue
+                    // rises from the bottom while the artwork shrinks
+                    // away (the iOS `mainRegion` transitions).
+                    AnimatedContent(
+                        targetState = isShowingQueue,
+                        transitionSpec = {
+                            val fadeRide = tween<Float>(
+                                durationMillis = PlayerPanel.ANIMATION_MS,
+                                easing = PlayerPanel.Easing,
+                            )
+                            val slideRide = tween<IntOffset>(
+                                durationMillis = PlayerPanel.ANIMATION_MS,
+                                easing = PlayerPanel.Easing,
+                            )
+                            val transform = if (targetState) {
+                                (slideInVertically(animationSpec = slideRide) { it } +
+                                    fadeIn(animationSpec = fadeRide)) togetherWith
+                                    (scaleOut(targetScale = PlayerPanel.ARTWORK_SCALE, animationSpec = fadeRide) +
+                                        fadeOut(animationSpec = fadeRide))
+                            } else {
+                                (scaleIn(initialScale = PlayerPanel.ARTWORK_SCALE, animationSpec = fadeRide) +
+                                    fadeIn(animationSpec = fadeRide)) togetherWith
+                                    (slideOutVertically(animationSpec = slideRide) { it } +
+                                    fadeOut(animationSpec = fadeRide))
+                            }
+                            transform.using(SizeTransform(clip = false))
+                        },
+                        label = "main-region",
+                    ) { showingQueue ->
+                        if (showingQueue) {
+                            PlayerQueuePanel(
+                                store = store,
+                                modifier = Modifier.padding(horizontal = 20.dp),
+                            )
+                        } else {
+                            Artwork(
+                                store = store,
+                                track = current,
+                                flight = flightController,
+                                isPlaying = playing,
+                                onSkip = {
+                                    store.send(AmphoraStore.Intent.SkipToNext)
+                                },
+                                onCollapse = {
+                                    // The artwork collapses into the
+                                    // queue panel (the iOS `sleeveGesture`).
+                                    isShowingQueue = true
+                                    isShowingLyrics = false
+                                },
+                            )
+                        }
                     }
                     TrackHeader(store, current)
                     // "Car Audio" — where the audio is actually going,
